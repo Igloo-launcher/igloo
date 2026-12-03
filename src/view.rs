@@ -99,7 +99,7 @@ fn top_bar(app: &mut App, ui: &mut egui::Ui) {
 
                 for (p, icon, label) in [
                     (Page::Library, ic::LIBRARY, "Library"),
-                    (Page::Epic, ic::STACK, "Stores"),
+                    (Page::Epic, ic::STOREFRONT, "Stores"),
                     (Page::Downloads, ic::DOWNLOAD, "Downloads"),
                     (Page::Settings, ic::GEAR, "Settings"),
                 ] {
@@ -513,7 +513,7 @@ fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                         Filter::Manual,
                     ] {
                         let label = f.store_label().unwrap_or_default();
-                        if ui.button(with(ic::STACK, label)).clicked() {
+                        if ui.button(with(ic::store_icon(label), label)).clicked() {
                             app.filter = f;
                             ui.close();
                         }
@@ -639,7 +639,7 @@ fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                             return;
                         }
                         if sources.len() > 1 {
-                            if ui.button(with(ic::STACK, "All launchers")).clicked() {
+                            if ui.button(with(ic::GLOBE, "All launchers")).clicked() {
                                 app.import_stores_now();
                                 ui.close();
                             }
@@ -2644,7 +2644,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                 ui.add_space(10.0);
                                 ui.separator();
                                 ui.add_space(6.0);
-                                info_row(app, ui, ic::STACK, "Store", "Epic Games".to_string(), None);
+                                info_row(app, ui, ic::STOREFRONT, "Store", "Epic Games".to_string(), None);
                                 ui.add_space(8.0);
                                 let version = installed
                                     .as_ref()
@@ -2855,10 +2855,14 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
             crate::app::EpicKind::All => "All games",
             crate::app::EpicKind::NotInstalled => "Not installed",
         };
+        let kind_icon = |kind| match kind {
+            crate::app::EpicKind::All => ic::LIBRARY,
+            crate::app::EpicKind::NotInstalled => ic::DOWNLOAD,
+        };
         let filter_btn = ui
             .add_sized(
                 [156.0, 32.0],
-                secondary(&with(ic::STACK, label)),
+                secondary(&with(kind_icon(current), label)),
             )
             .on_hover_text("Filter the shelf");
         egui::Popup::menu(&filter_btn).show(|ui| {
@@ -2873,7 +2877,7 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                 let row = if selected {
                     theme::primary(&with(ic::CHECK, text))
                 } else {
-                    theme::secondary(&with(ic::STACK, text))
+                    theme::secondary(&with(kind_icon(kind), text))
                 };
                 if ui.add_sized([ui.available_width(), 30.0], row).clicked() {
                     app.epic_kind = kind;
@@ -4442,7 +4446,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                                 let label = if choice == "Linux" {
                                     with(ic::PLAY, "Linux (native)")
                                 } else {
-                                    with(ic::STACK, "Windows (Proton)")
+                                    with(ic::GRID_FOUR, "Windows (Proton)")
                                 };
                                 let btn = if picked {
                                     theme::primary(&label)

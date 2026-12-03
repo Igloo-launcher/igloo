@@ -43,6 +43,25 @@ pub const GLOBE: &str = "\u{e288}";
 pub const WIFI_SLASH: &str = "\u{e4ea}";
 pub const SHIELD_CHECK: &str = "\u{e40c}";
 pub const LIGHTNING: &str = "\u{e2de}";
+pub const STOREFRONT: &str = "\u{e470}";
+pub const GRID_FOUR: &str = "\u{e296}";
+
+/// A per-store icon so filter menus and info rows do not all reuse the stack mark.
+pub fn store_icon(source: &str) -> &'static str {
+    if source.eq_ignore_ascii_case("Steam") {
+        CONTROLLER
+    } else if source.eq_ignore_ascii_case("Epic") || source.eq_ignore_ascii_case("Epic Games") {
+        ROCKET
+    } else if source.eq_ignore_ascii_case("Heroic") {
+        SHIELD_CHECK
+    } else if source.eq_ignore_ascii_case("Faugus") {
+        PLAY
+    } else if source.eq_ignore_ascii_case("Manual") {
+        FOLDER
+    } else {
+        STACK
+    }
+}
 
 pub fn with(icon: &str, label: &str) -> String {
     format!("{icon}  {label}")
