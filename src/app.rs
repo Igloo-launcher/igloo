@@ -110,7 +110,9 @@ pub enum Modal {
         base: String,
     },
     /// Browser sign-in to Epic: open the page, paste the code, legendary saves it.
-    EpicAuth {
+    /// `add` picks the sign-in pane; false shows the account list.
+    EpicAccounts {
+        add: bool,
         paste: String,
     },
 }
@@ -551,9 +553,14 @@ impl App {
         Some(tex)
     }
 
-    /// Opens the Epic sign-in dialog.
+    /// The account manager window: saved logins, add account, sign out.
+    pub fn epic_open_accounts(&mut self) {
+        self.modal = Some(Modal::EpicAccounts { add: false, paste: String::new() });
+    }
+
+    /// The sign-in pane of the account manager (browser + paste code).
     pub fn epic_open_signin(&mut self) {
-        self.modal = Some(Modal::EpicAuth { paste: String::new() });
+        self.modal = Some(Modal::EpicAccounts { add: true, paste: String::new() });
     }
 
     /// Exchanges the pasted web code for a legendary login, saves it as a named
