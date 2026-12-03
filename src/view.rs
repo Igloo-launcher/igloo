@@ -85,7 +85,7 @@ fn epic_signin_viewport(app: &mut App, ctx: &egui::Context) {
     let builder = {
         let mut b = egui::ViewportBuilder::default()
             .with_title("Sign in to Epic Games")
-            .with_inner_size(egui::vec2(560.0, 470.0))
+            .with_inner_size(egui::vec2(540.0, 350.0))
             // Take focus when it opens, or it lands under the main window.
             .with_active(true);
         if let Some(p) = app.signin_pos {
@@ -102,10 +102,14 @@ fn epic_signin_viewport(app: &mut App, ctx: &egui::Context) {
             if ui.input(|i| i.viewport().close_requested()) {
                 app2.signin_open = false;
             }
+            // Paint the whole window first. The viewport root Ui can end at the last
+            // widget, which used to leave a pure-black strip below the content.
+            let full = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(4000.0));
+            ui.painter_at(full).rect_filled(full, 0.0, theme::BG);
+
             // Margins and a tighter layout: the system title bar already carries the
             // window name, so no in-content heading.
             egui::Frame::new()
-                .fill(theme::BG)
                 .inner_margin(egui::Margin::same(24))
                 .show(ui, |ui| {
                     ui.set_max_width(ui.available_width());
@@ -162,6 +166,13 @@ fn epic_signin_viewport(app: &mut App, ctx: &egui::Context) {
                         app2.epic_finish_signin(paste, &ctx2);
                     }
                 });
+            // The window manager restores its own remembered geometry for this window,
+            // which used to leave a black strip where the egui surface ended. Keep the
+            // window forced to the content's size every frame (cheap and idempotent).
+            let need = ui.min_rect().height().max(200.0);
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(
+                egui::vec2(540.0, need),
+            ));
         },
     );
 }
