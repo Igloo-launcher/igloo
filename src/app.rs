@@ -604,6 +604,10 @@ impl App {
         match crate::epic::save_current_account() {
             Ok(name) => {
                 self.epic_account = Some(name.clone());
+                // The shelf must not show the previous account's games while the
+                // new one is being read.
+                self.epic_games.clear();
+                self.epic_info.clear();
                 self.notify(format!("Signed in as {name}. Reading the library…"), false);
                 self.modal = None;
                 self.epic_refresh(ctx);
