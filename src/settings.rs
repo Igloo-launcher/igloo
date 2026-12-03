@@ -317,6 +317,7 @@ impl Library {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         lib.dedup_exes();
+        lib.drop_steam_tools();
         lib
     }
 
@@ -336,6 +337,14 @@ impl Library {
             seen.push(key);
             true
         });
+    }
+
+    /// Steam's runtimes and Proton builds ship as normal app manifests, so an older
+    /// import can still have one sitting in the library. Anything the importer's tool
+    /// filter rejects is dropped here too, on every load.
+    pub fn drop_steam_tools(&mut self) {
+        self.games
+            .retain(|g| !crate::importer::is_steam_runtime_or_tool(g.steam_appid, &g.name));
     }
 
     pub fn save(&self) {
@@ -385,8 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_exes_collapse_to_one_game() {
-        let mut lib = Library::default();
+    fn duplicate_exes_collapse_to_one_game() {        let mut lib = Library::default();
         lib.games.push(Game {
             id: "g0".into(),
             name: "Rocket League".into(),
@@ -413,6 +421,36 @@ mod tests {
         lib.dedup_exes();
         assert_eq!(lib.games.len(), 2, "the twin collapses, the no-exe game stays");
         assert_eq!(lib.games[0].source_key, "heroic:Sugar", "first entry wins");
+    }
+
+    #[test]
+    fn steam_runtimes_never_stay_in_the_library() {
+        let mut lib = Library::default();
+        lib.games.push(Game {
+            id: "tool".into(),
+            name: "Legacy Steam Runtime".into(),
+            exe: "/mnt/games/steam_linux/Games/steamapps/common/LegacySteamRuntime/x".into(),
+            source: "Steam".into(),
+            steam_appid: Some(4690330),
+            ..Game::default()
+        });
+        lib.games.push(Game {
+            id: "runtime-by-name".into(),
+            name: "Steam Linux Runtime - Sniper".into(),
+            source: "Steam".into(),
+            ..Game::default()
+        });
+        lib.games.push(Game {
+            id: "real".into(),
+            name: "Garry's Mod".into(),
+            exe: "/mnt/games/steam_linux/Games/steamapps/common/GarrysMod/hl2.sh".into(),
+            source: "Steam".into(),
+            steam_appid: Some(4000),
+            ..Game::default()
+        });
+        lib.drop_steam_tools();
+        assert_eq!(lib.games.len(), 1, "tools drop, games stay");
+        assert_eq!(lib.games[0].id, "real");
     }
 
     #[test]

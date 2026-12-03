@@ -116,7 +116,9 @@ fn parse_acf_field(text: &str, key: &str) -> Option<String> {
     None
 }
 
-fn is_steam_runtime_or_tool(appid: u64, name: &str) -> bool {
+/// Steam ships runtimes, Proton builds and redistributables as normal app manifests,
+/// so they turn up in the library scan. This says "not a game", by appid or by name.
+pub fn is_steam_runtime_or_tool(appid: Option<u64>, name: &str) -> bool {
     const KNOWN_TOOLS: &[u64] = &[
         228980,  // Steamworks Common Redistributables
         1070560, // Steam Linux Runtime - Soldier
@@ -129,13 +131,17 @@ fn is_steam_runtime_or_tool(appid: u64, name: &str) -> bool {
         2805730, // Proton 9
         3658110, // Proton 10
         4183110, // Proton
+        4690330, // Legacy Steam Runtime
     ];
-    if KNOWN_TOOLS.contains(&appid) {
-        return true;
+    if let Some(id) = appid {
+        if KNOWN_TOOLS.contains(&id) {
+            return true;
+        }
     }
     let l = name.to_ascii_lowercase();
     l.starts_with("proton ")
         || l.starts_with("proton-")
+        || l.contains("steam runtime")
         || l.contains("steam linux runtime")
         || l.contains("steamworks common")
         || l.contains("dedicated server")
@@ -173,7 +179,7 @@ pub fn discover_steam() -> Vec<ImportedGame> {
                 let Some(name) = parse_acf_field(&text, "name") else {
                     continue;
                 };
-                if is_steam_runtime_or_tool(appid, &name) {
+                if is_steam_runtime_or_tool(Some(appid), &name) {
                     continue;
                 }
                 let Some(installdir) = parse_acf_field(&text, "installdir") else {
@@ -784,9 +790,11 @@ mod tests {
 "#;
         assert_eq!(parse_acf_field(acf, "appid").as_deref(), Some("108600"));
         assert_eq!(parse_acf_field(acf, "name").as_deref(), Some("Project Zomboid"));
-        assert!(!is_steam_runtime_or_tool(108600, "Project Zomboid"));
-        assert!(is_steam_runtime_or_tool(1493710, "Proton Experimental"));
-        assert!(is_steam_runtime_or_tool(228980, "Steamworks Common Redistributables"));
+        assert!(!is_steam_runtime_or_tool(Some(108600), "Project Zomboid"));
+        assert!(is_steam_runtime_or_tool(Some(1493710), "Proton Experimental"));
+        assert!(is_steam_runtime_or_tool(Some(228980), "Steamworks Common Redistributables"));
+        assert!(is_steam_runtime_or_tool(Some(4690330), "Legacy Steam Runtime"));
+        assert!(is_steam_runtime_or_tool(None, "Legacy Steam Runtime"));
     }
 
     #[test]
