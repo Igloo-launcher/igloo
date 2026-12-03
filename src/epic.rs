@@ -298,7 +298,19 @@ pub fn save_current_account() -> Result<String, String> {
     };
     let dir = accounts_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {dir:?}: {e}"))?;
-    let file = dir.join(format!("{}.json", crate::paths::slug(&label)));
+    let mut file = dir.join(format!("{}.json", crate::paths::slug(&label)));
+    // Two different Epic accounts can share a display name; never overwrite one
+    // with the other - suffix the file with the account id instead.
+    if file.is_file() {
+        if let Ok(existing) = std::fs::read_to_string(&file) {
+            if existing != text {
+                if let Some(id) = field_str(&text, "account_id") {
+                    let suffix = id.get(0..8).unwrap_or(&id).to_ascii_lowercase();
+                    file = dir.join(format!("{}.{}.json", crate::paths::slug(&label), suffix));
+                }
+            }
+        }
+    }
     crate::paths::write_atomic(&file, text.as_bytes())
         .map_err(|e| format!("Could not save the account: {e}"))?;
     Ok(if name.is_empty() { label } else { name })
