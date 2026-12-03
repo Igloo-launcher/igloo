@@ -109,10 +109,6 @@ pub enum Modal {
         title: String,
         base: String,
     },
-    /// Browser sign-in to Epic: open the page, paste the code, legendary saves it.
-    EpicSignIn {
-        paste: String,
-    },
 }
 
 pub struct Discovery {
@@ -222,6 +218,10 @@ pub struct App {
     epic_info_rx: Option<
         Receiver<(String, Result<crate::epic::GameInfo, String>, Option<String>)>,
     >,
+    /// The sign-in viewport (a real separate OS window), centered over the main one.
+    pub signin_open: bool,
+    pub signin_paste: String,
+    pub signin_pos: Option<egui::Pos2>,
     /// ProtonDB ratings for Steam games, keyed by Steam app id.
     pub protondb: HashMap<u64, crate::protondb::Summary>,
     protondb_pending: std::collections::HashSet<u64>,
@@ -316,6 +316,9 @@ impl App {
             epic_desc: std::collections::HashMap::new(),
             epic_info_loading: None,
             epic_info_rx: None,
+            signin_open: false,
+            signin_paste: String::new(),
+            signin_pos: None,
             protondb: HashMap::new(),
             protondb_pending: std::collections::HashSet::new(),
             protondb_rx: None,
@@ -556,9 +559,15 @@ impl App {
         Some(tex)
     }
 
-    /// The sign-in dialog: the browser page plus the paste field.
-    pub fn epic_open_signin(&mut self) {
-        self.modal = Some(Modal::EpicSignIn { paste: String::new() });
+    /// Opens the sign-in dialog as a real separate OS window, centered over the
+    /// main window.
+    pub fn epic_open_signin(&mut self, ctx: &egui::Context) {
+        let main = ctx.input(|i| i.viewport().outer_rect).unwrap_or(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1392.0, 888.0)));
+        let (w, h) = (560.0, 470.0);
+        let x = (main.left() + main.right() - w) / 2.0;
+        let y = (main.top() + main.bottom() - h) / 2.0;
+        self.signin_pos = Some(egui::pos2(x.max(0.0), y.max(0.0)));
+        self.signin_open = true;
     }
 
     /// Exchanges the pasted web code for a legendary login, saves it as a named
@@ -602,7 +611,7 @@ impl App {
                 self.epic_games.clear();
                 self.epic_info.clear();
                 self.notify(format!("Signed in as {name}. Reading the library…"), false);
-                self.modal = None;
+                self.signin_open = false;
                 self.epic_refresh(ctx);
             }
             Err(e) => self.notify(e, true),

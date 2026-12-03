@@ -72,6 +72,77 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         });
 
     modals(app, &ctx);
+    epic_signin_viewport(app, &ctx);
+}
+
+/// The Epic sign-in dialog as a real separate OS window (not an in-app egui window):
+/// it opens centered over the main window and carries the normal system title bar,
+/// which is what the user asked for after the egui window frame looked off.
+fn epic_signin_viewport(app: &mut App, ctx: &egui::Context) {
+    if !app.signin_open {
+        return;
+    }
+    let builder = {
+        let mut b = egui::ViewportBuilder::default()
+            .with_title("Sign in to Epic Games")
+            .with_inner_size(egui::vec2(560.0, 470.0));
+        if let Some(p) = app.signin_pos {
+            b = b.with_position(p);
+        }
+        b
+    };
+    let app2 = &mut *app;
+    let ctx2 = ctx.clone();
+    ctx.show_viewport_immediate(
+        egui::ViewportId::from_hash_of("epic-signin"),
+        builder,
+        |ui, _class| {
+            if ui.input(|i| i.viewport().close_requested()) {
+                app2.signin_open = false;
+            }
+            ui.add_space(14.0);
+            ui.label(theme::bold("Sign in to Epic Games").size(20.0));
+            ui.add_space(10.0);
+            ui.add(egui::Label::new(small(
+                "The sign-in page opens in your browser, like a store's own website. After \
+                 logging in, that page shows a JSON snippet; copy all of it and paste it \
+                 here. Igloo keeps the login in legendary's own folder, and nothing is \
+                 bought or downloaded by signing in.",
+            )).wrap());
+            ui.add_space(10.0);
+            if ui
+                .add(secondary(&with(ic::GLOBE, "Open the sign-in page")))
+                .clicked()
+            {
+                match crate::dialogs::open(crate::epic::LOGIN_URL) {
+                    Ok(()) => {}
+                    Err(e) => app2.notify(e, true),
+                }
+            }
+            ui.label(small(format!("If nothing opens: {}", crate::epic::LOGIN_URL)));
+            ui.add_space(8.0);
+            ui.label("Sign-in code");
+            ui.add(
+                egui::TextEdit::singleline(&mut app2.signin_paste)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_width(500.0),
+            );
+            ui.label(small(
+                "The whole JSON snippet works too, and a link holding the code.",
+            ));
+            ui.add_space(12.0);
+            if ui
+                .add_enabled(
+                    !app2.signin_paste.trim().is_empty(),
+                    primary(&with(ic::USER_CIRCLE, "Finish sign in")),
+                )
+                .clicked()
+            {
+                let paste = app2.signin_paste.clone();
+                app2.epic_finish_signin(paste, &ctx2);
+            }
+        },
+    );
 }
 
 fn top_bar(app: &mut App, ui: &mut egui::Ui) {
@@ -2826,7 +2897,7 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                     ui.separator();
                 }
                 if ui.button(with(ic::PLUS, "Add account…")).clicked() {
-                    app.epic_open_signin();
+                    app.epic_open_signin(&ctx);
                     ui.close();
                 }
                 if app.epic_account.is_some()
@@ -2889,7 +2960,7 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                     "Sign in once in the browser and Igloo keeps using that login from here on.",
                 ));
                 if ui.add_enabled(!running, primary(&with(ic::USER_CIRCLE, "Sign in to Epic"))).clicked() {
-                    app.epic_open_signin();
+                    app.epic_open_signin(&ctx);
                 }
             }
         });
@@ -4681,66 +4752,6 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                 });
             if !open || moved {
                 keep = None;
-            }
-        }
-        Modal::EpicSignIn { mut paste } => {
-            let mut open = true;
-            let mut done = false;
-            egui::Window::new("Sign in to Epic Games")
-                .collapsible(false)
-                .resizable(false)
-                .default_width(500.0)
-                .open(&mut open)
-                .show(ctx, |ui| {
-                    ui.add(egui::Label::new(small(
-                        "The sign-in page opens in your browser, like a store's own website. \
-                         After logging in, that page shows a JSON snippet; copy all of it and \
-                         paste it here. Igloo keeps the login in legendary's own folder, and \
-                         nothing is bought or downloaded by signing in.",
-                    )).wrap());
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add(secondary(&with(ic::GLOBE, "Open the sign-in page")))
-                            .clicked()
-                        {
-                            match crate::dialogs::open(crate::epic::LOGIN_URL) {
-                                Ok(()) => {}
-                                Err(e) => app.notify(e, true),
-                            }
-                        }
-                        ui.label(small(format!(
-                            "If nothing opens: {}",
-                            crate::epic::LOGIN_URL
-                        )));
-                    });
-                    ui.add_space(8.0);
-                    ui.label("Sign-in code");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut paste)
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(460.0),
-                    );
-                    ui.label(small(
-                        "The whole JSON snippet works too, and a link holding the code.",
-                    ));
-                    ui.add_space(12.0);
-                    if ui
-                        .add_enabled(
-                            !paste.trim().is_empty(),
-                            primary(&with(ic::USER_CIRCLE, "Finish sign in")),
-                        )
-                        .clicked()
-                    {
-                        app.epic_finish_signin(paste.clone(), ctx);
-                        done = true;
-                    }
-                });
-            if !open || done {
-                keep = None;
-            } else {
-                // The dialog stays open: re-commit the modal every frame.
-                keep = Some(Modal::EpicSignIn { paste });
             }
         }
     }
