@@ -170,6 +170,8 @@ pub struct App {
     logo_tex: Option<egui::TextureHandle>,
     /// The Windows 11 mark, decoded from the embedded PNG once and uploaded as a texture.
     pub win_tex: Option<egui::TextureHandle>,
+    /// Real store marks (Steam/Epic/Heroic/Faugus), cached per store name.
+    pub brand_tex: std::collections::HashMap<String, egui::TextureHandle>,
     /// Wide banner art for the selected game's page, so it looks like a store page.
     pub hero: HashMap<String, ArtState>,
     /// Memoised "does this install ship Steamworks?" answers, keyed by game id.
@@ -279,6 +281,7 @@ impl App {
             art: HashMap::new(),
             logo_tex: None,
             win_tex: None,
+            brand_tex: std::collections::HashMap::new(),
             hero: HashMap::new(),
             steamworks: HashMap::new(),
             icons: HashMap::new(),
@@ -523,6 +526,25 @@ impl App {
         let tex = ctx.load_texture("windows-mark", image, egui::TextureOptions::LINEAR);
         self.win_tex = Some(tex.clone());
         tex
+    }
+
+    /// A store's real mark as a cached tinted texture, decoded from the embedded PNGs
+    /// once. Returns `None` for stores without an embedded mark (Manual and anything
+    /// unknown keep their glyph instead).
+    pub fn brand_texture(&mut self, ctx: &egui::Context, store: &str) -> Option<egui::TextureHandle> {
+        let id = format!("brand-{store}");
+        if let Some(tex) = self.brand_tex.get(store) {
+            return Some(tex.clone());
+        }
+        let img = match crate::icons::brand_decoded(store, true) {
+            Ok(img) => img,
+            Err(_) => return None,
+        };
+        let (w, h) = (img.width as usize, img.height as usize);
+        let image = egui::ColorImage::from_rgba_unmultiplied([w, h], &img.rgba);
+        let tex = ctx.load_texture(id, image, egui::TextureOptions::LINEAR);
+        self.brand_tex.insert(store.to_string(), tex.clone());
+        Some(tex)
     }
 
     pub fn notify(&mut self, msg: impl Into<String>, error: bool) {

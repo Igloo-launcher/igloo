@@ -513,7 +513,20 @@ fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                         Filter::Manual,
                     ] {
                         let label = f.store_label().unwrap_or_default();
-                        if ui.button(with(ic::store_icon(label), label)).clicked() {
+                        // The real store mark where one is embedded, aspect-fit into a
+                        // 16 px box; a glyph otherwise.
+                        let btn = match app.brand_texture(ui.ctx(), label) {
+                            Some(tex) => {
+                                let sz = tex.size_vec2();
+                                let s = 16.0 / sz.x.max(sz.y);
+                                egui::Button::image_and_text(
+                                    egui::Image::new((tex.id(), sz * s)).tint(theme::MUTED),
+                                    label,
+                                )
+                            }
+                            None => egui::Button::new(with(ic::store_icon(label), label)),
+                        };
+                        if ui.add(btn).clicked() {
                             app.filter = f;
                             ui.close();
                         }
@@ -646,7 +659,19 @@ fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                             ui.separator();
                         }
                         for src in sources {
-                            if ui.button(with(ic::DOWNLOAD, src.label())).clicked() {
+                            let label = src.label();
+                            let btn = match app.brand_texture(ui.ctx(), label) {
+                                Some(tex) => {
+                                    let sz = tex.size_vec2();
+                                    let s = 16.0 / sz.x.max(sz.y);
+                                    egui::Button::image_and_text(
+                                        egui::Image::new((tex.id(), sz * s)).tint(theme::MUTED),
+                                        label,
+                                    )
+                                }
+                                None => egui::Button::new(with(ic::DOWNLOAD, label)),
+                            };
+                            if ui.add(btn).clicked() {
                                 app.import_from(src);
                                 ui.close();
                             }
@@ -2210,13 +2235,32 @@ fn info_row(
     label: &str,
     value: String,
     mark: Option<MarkKind>,
+    brand: Option<egui::TextureHandle>,
 ) {
     ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(with(icon, label))
-                .size(13.5)
-                .color(theme::MUTED),
-        );
+        if let Some(tex) = brand {
+            // The store's real mark replaces the glyph, aspect-fit in a small slot.
+            let (slot, _) = ui.allocate_exact_size(egui::vec2(17.0, 15.0), egui::Sense::hover());
+            let size = tex.size_vec2();
+            let s = (slot.width() / size.x).min(slot.height() / size.y);
+            ui.painter().image(
+                tex.id(),
+                egui::Rect::from_center_size(slot.center(), size * s),
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+                theme::MUTED,
+            );
+            ui.label(
+                egui::RichText::new(label.to_string())
+                    .size(13.5)
+                    .color(theme::MUTED),
+            );
+        } else {
+            ui.label(
+                egui::RichText::new(with(icon, label))
+                    .size(13.5)
+                    .color(theme::MUTED),
+            );
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(
                 egui::RichText::new(value)
@@ -2615,6 +2659,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                             "Download size",
                                             crate::paths::human_bytes(i.download),
                                             None,
+                                            None,
                                         );
                                         ui.add_space(8.0);
                                         info_row(
@@ -2623,6 +2668,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                             ic::DISK,
                                             "Install size",
                                             crate::paths::human_bytes(i.disk),
+                                            None,
                                             None,
                                         );
                                     }
@@ -2644,7 +2690,16 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                 ui.add_space(10.0);
                                 ui.separator();
                                 ui.add_space(6.0);
-                                info_row(app, ui, ic::STOREFRONT, "Store", "Epic Games".to_string(), None);
+                                let brand = app.brand_texture(ui.ctx(), "Epic Games");
+                                info_row(
+                                    app,
+                                    ui,
+                                    ic::STOREFRONT,
+                                    "Store",
+                                    "Epic Games".to_string(),
+                                    None,
+                                    brand,
+                                );
                                 ui.add_space(8.0);
                                 let version = installed
                                     .as_ref()
@@ -2653,7 +2708,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                     .or_else(|| info.as_ref().map(|i| i.version.clone()))
                                     .filter(|v| !v.is_empty())
                                     .unwrap_or_else(|| "unknown".to_string());
-                                info_row(app, ui, ic::INFO, "Version", version, None);
+                                info_row(app, ui, ic::INFO, "Version", version, None, None);
                                 ui.add_space(8.0);
                                 // What is on disk is the honest answer; before an install we
                                 // only know the platform Epic ships. The badge beside the
@@ -2677,6 +2732,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                     "Platform",
                                     platform,
                                     platform_mark,
+                                    None,
                                 );
                                 ui.add_space(8.0);
                                 let place = match &installed {

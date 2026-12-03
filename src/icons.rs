@@ -226,6 +226,68 @@ pub fn win_decoded_96() -> Result<crate::png::Image, String> {
         .clone()
 }
 
+/// The real store marks, embedded as monochrome white-on-transparent PNGs in
+/// `assets/icons/` (Steam piston, Epic badge, Heroic shield, Faugus penguin-pad; each
+/// derived from its original vector or icon with PIL and trimmed to the ink bbox).
+/// Drawn as tinted textures (`crate::app::App::brand_texture`) so every store keeps
+/// its own shape and the menu stays monochrome.
+pub const STEAM_PNG: &[u8] = include_bytes!("../assets/icons/steam.png");
+pub const EPIC_PNG: &[u8] = include_bytes!("../assets/icons/epic.png");
+pub const HEROIC_PNG: &[u8] = include_bytes!("../assets/icons/heroic.png");
+pub const FAUGUS_PNG: &[u8] = include_bytes!("../assets/icons/faugus.png");
+
+/// Pre-scaled 96 px variants; [`crate::app::App::brand_texture`] draws these so the
+/// GPU minifies about 6:1 into a 16 px menu row instead of 30:1 from the masters.
+pub const STEAM_PNG_96: &[u8] = include_bytes!("../assets/icons/steam-96.png");
+pub const EPIC_PNG_96: &[u8] = include_bytes!("../assets/icons/epic-96.png");
+pub const HEROIC_PNG_96: &[u8] = include_bytes!("../assets/icons/heroic-96.png");
+pub const FAUGUS_PNG_96: &[u8] = include_bytes!("../assets/icons/faugus-96.png");
+
+/// Decodes one of the embedded store marks once, by name ("Steam", "Epic", ...).
+pub fn brand_decoded(name: &str, small: bool) -> Result<crate::png::Image, String> {
+    static CACHE: std::sync::OnceLock<
+        std::collections::HashMap<(&'static str, bool), Result<crate::png::Image, String>>,
+    > = std::sync::OnceLock::new();
+    let map = CACHE.get_or_init(|| {
+        [
+            ("Steam", false),
+            ("Steam", true),
+            ("Epic", false),
+            ("Epic", true),
+            ("Heroic", false),
+            ("Heroic", true),
+            ("Faugus", false),
+            ("Faugus", true),
+        ]
+        .into_iter()
+        .map(|(n, s)| {
+            let (big, tiny): (&[u8], &[u8]) = match n {
+                "Steam" => (STEAM_PNG, STEAM_PNG_96),
+                "Epic" => (EPIC_PNG, EPIC_PNG_96),
+                "Heroic" => (HEROIC_PNG, HEROIC_PNG_96),
+                _ => (FAUGUS_PNG, FAUGUS_PNG_96),
+            };
+            ((n, s), crate::png::decode(if s { tiny } else { big }))
+        })
+        .collect()
+    });
+    let key = (
+        if name.eq_ignore_ascii_case("Steam") {
+            "Steam"
+        } else if name.eq_ignore_ascii_case("Epic") || name.eq_ignore_ascii_case("Epic Games") {
+            "Epic"
+        } else if name.eq_ignore_ascii_case("Heroic") {
+            "Heroic"
+        } else if name.eq_ignore_ascii_case("Faugus") {
+            "Faugus"
+        } else {
+            return Err(format!("no embedded mark for store {name}"));
+        },
+        small,
+    );
+    map.get(&key).cloned().unwrap_or_else(|| Err("unknown".into()))
+}
+
 #[cfg(test)]
 mod tux_tests {
     #[test]
@@ -271,5 +333,39 @@ mod win_tests {
             .filter(|x| at(*x, mid).3 < 40)
             .count();
         assert!(gap * 100 >= 7 * w, "cross gap too thin: {gap}/{w}");
+    }
+}
+
+#[cfg(test)]
+mod brand_tests {
+    /// Every embedded store mark decodes, is white-on-transparent only, and carries ink.
+    #[test]
+    fn store_marks_are_white_monochrome_with_ink() {
+        for name in ["Steam", "Epic", "Heroic", "Faugus"] {
+            let img = super::brand_decoded(name, false)
+                .unwrap_or_else(|e| panic!("{name} must decode: {e}"));
+            let mut ink = 0usize;
+            let mut bad = 0usize;
+            for px in img.rgba.chunks(4) {
+                if px[3] > 40 {
+                    ink += 1;
+                    if px[0] < 200 || px[1] < 200 || px[2] < 200 {
+                        bad += 1;
+                    }
+                }
+            }
+            assert!(ink * 20 >= img.rgba.len() / 4, "{name}: too little ink ({ink})");
+            assert_eq!(bad, 0, "{name}: every ink pixel must be white");
+            // The 96 px variant decodes too and is smaller in the long dimension.
+            let small = super::brand_decoded(name, true).expect("96 px variant must decode");
+            assert!(
+                small.width.max(small.height) <= 100,
+                "{name} small variant is {}x{}",
+                small.width,
+                small.height
+            );
+        }
+        // An unknown store has no mark.
+        assert!(super::brand_decoded("GOG", false).is_err());
     }
 }
