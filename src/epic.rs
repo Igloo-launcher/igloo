@@ -317,15 +317,24 @@ pub fn save_current_account() -> Result<String, String> {
 }
 
 /// The display names of every saved Epic login.
-pub fn list_accounts() -> Vec<String> {
+/// Every saved Epic login as (file slug, display name); the display name comes
+/// from the login data itself so the menu shows `PlayerThree`, not the
+/// lowercased file name.
+pub fn list_accounts() -> Vec<(String, String)> {
     let mut out = Vec::new();
     if let Ok(rd) = std::fs::read_dir(accounts_dir()) {
         for e in rd.flatten() {
             let fname = e.file_name().to_string_lossy().into_owned();
-            if let Some(stem) = fname.strip_suffix(".json") {
-                if stem != "current" {
-                    out.push(stem.to_string());
+            if let Some(slug) = fname.strip_suffix(".json") {
+                if slug == "current" {
+                    continue;
                 }
+                let display = std::fs::read_to_string(accounts_dir().join(&fname))
+                    .ok()
+                    .and_then(|t| field_str(&t, "displayName"))
+                    .filter(|d| !d.is_empty())
+                    .unwrap_or_else(|| slug.to_string());
+                out.push((slug.to_string(), display));
             }
         }
     }

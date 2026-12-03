@@ -2920,11 +2920,11 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                 }
                 let accounts = crate::epic::list_accounts();
                 let current = app.epic_account.clone().map(|n| crate::paths::slug(&n));
-                for slug in &accounts {
+                for (slug, display) in &accounts {
                     if current.as_deref() == Some(slug.as_str()) {
                         continue;
                     }
-                    if ui.button(with(ic::USER_CIRCLE, slug)).clicked() {
+                    if ui.button(with(ic::USER_CIRCLE, display)).clicked() {
                         app.epic_switch_account(slug, &ctx);
                         ui.close();
                     }
