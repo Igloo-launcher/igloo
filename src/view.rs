@@ -166,13 +166,17 @@ fn epic_signin_viewport(app: &mut App, ctx: &egui::Context) {
                         app2.epic_finish_signin(paste, &ctx2);
                     }
                 });
-            // The window manager restores its own remembered geometry for this window,
-            // which used to leave a black strip where the egui surface ended. Keep the
-            // window forced to the content's size every frame (cheap and idempotent).
-            let need = ui.min_rect().height().max(200.0);
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(
-                egui::vec2(540.0, need),
-            ));
+            // The window manager remembers its own geometry for this window, which used
+            // to leave a black strip below the content. Size it once, on the second
+            // frame (the window must exist first), and then leave it alone: a per-frame
+            // resize command made dragging the window jumpy.
+            app2.signin_frames += 1;
+            if app2.signin_frames == 2 {
+                let need = (ui.min_rect().height() + 48.0).max(200.0);
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(
+                    egui::vec2(540.0, need),
+                ));
+            }
         },
     );
 }

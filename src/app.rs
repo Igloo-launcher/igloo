@@ -222,6 +222,9 @@ pub struct App {
     pub signin_open: bool,
     pub signin_paste: String,
     pub signin_pos: Option<egui::Pos2>,
+    /// Frames since the sign-in viewport opened; the one-time size command fires on
+    /// frame 2, once the window exists, so dragging is never fought afterwards.
+    pub signin_frames: u32,
     /// ProtonDB ratings for Steam games, keyed by Steam app id.
     pub protondb: HashMap<u64, crate::protondb::Summary>,
     protondb_pending: std::collections::HashSet<u64>,
@@ -319,6 +322,7 @@ impl App {
             signin_open: false,
             signin_paste: String::new(),
             signin_pos: None,
+            signin_frames: 0,
             protondb: HashMap::new(),
             protondb_pending: std::collections::HashSet::new(),
             protondb_rx: None,
@@ -568,6 +572,7 @@ impl App {
         let y = (main.top() + main.bottom() - h) / 2.0;
         self.signin_pos = Some(egui::pos2(x.max(0.0), y.max(0.0)));
         self.signin_open = true;
+        self.signin_frames = 0;
     }
 
     /// Exchanges the pasted web code for a legendary login, saves it as a named
@@ -2214,6 +2219,7 @@ impl App {
                 5 => {
                     self.page = Page::Epic;
                     self.signin_open = true;
+        self.signin_frames = 0;
                     // `legendary list-games` is a subprocess taking seconds; wait for the list.
                     shot.wait = 300;
                 }
