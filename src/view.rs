@@ -2917,11 +2917,15 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             // A shelf of covers, the way a store lays out a library, instead of wide rows.
-            const TILE_W: f32 = 148.0;
+            // Tiles stretch a little beyond the minimum so no dead margin is left at the
+            // right edge of a row.
             const GAP: f32 = 12.0;
-            let cover_h = TILE_W * 1.45;
+            const MIN_TILE_W: f32 = 148.0;
+            let avail = ui.available_width();
+            let cols = (((avail + GAP) / (MIN_TILE_W + GAP)).floor() as usize).max(1);
+            let tile_w = ((avail + GAP) / cols as f32 - GAP).clamp(MIN_TILE_W, 220.0);
+            let cover_h = tile_w * 1.45;
             let tile_h = cover_h + 38.0;
-            let cols = (((ui.available_width() + GAP) / (TILE_W + GAP)).floor() as usize).max(1);
             for chunk in shown.chunks(cols) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = GAP;
@@ -2929,7 +2933,7 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                         let art_id = format!("epic:{}", g.app_name);
                         // Only ask for covers the shelf is actually showing; off-screen ones wait.
                         let probe =
-                            egui::Rect::from_min_size(ui.cursor().min, egui::vec2(TILE_W, tile_h));
+                            egui::Rect::from_min_size(ui.cursor().min, egui::vec2(tile_w, tile_h));
                         if ui.is_rect_visible(probe) {
                             app.ensure_cover(&art_id, &g.title, None, &art_id, &ctx);
                         }
@@ -2939,10 +2943,10 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                         let is_selected =
                             app.epic_selected.as_deref() == Some(g.app_name.as_str());
                         let (rect, resp) =
-                            ui.allocate_exact_size(egui::vec2(TILE_W, tile_h), Sense::click());
+                            ui.allocate_exact_size(egui::vec2(tile_w, tile_h), Sense::click());
                         let p = ui.painter_at(rect);
                         let cover =
-                            egui::Rect::from_min_size(rect.min, egui::vec2(TILE_W, cover_h));
+                            egui::Rect::from_min_size(rect.min, egui::vec2(tile_w, cover_h));
                         p.rect_filled(cover, egui::CornerRadius::same(8), theme::WELL);
                         match app.art.get(&art_id) {
                             Some(crate::app::ArtState::Ready(tex)) => {
@@ -2989,7 +2993,7 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                             );
                         }
                         let font = egui::FontId::new(13.5, theme::semibold());
-                        let name = fit_text(&p, &g.title, font.clone(), TILE_W);
+                        let name = fit_text(&p, &g.title, font.clone(), tile_w);
                         p.text(
                             egui::pos2(cover.left(), cover.bottom() + 7.0),
                             egui::Align2::LEFT_TOP,
