@@ -25,6 +25,7 @@ mod settings;
 mod system;
 mod theme;
 mod tune;
+mod umu_db;
 mod view;
 
 use eframe::egui;

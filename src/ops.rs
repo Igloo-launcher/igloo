@@ -250,9 +250,18 @@ pub fn launch_game(
         }
     } else {
         let r = pick_runner(&runners, &game, &settings)?.clone();
+        // umu only applies its per-game fixes and Epic online handling when it gets
+        // an id from its own database plus a real store, so look the game up by
+        // title; Steam app ids already map to umu ids one to one.
+        let store = if game.source.eq_ignore_ascii_case("Epic") {
+            "egs"
+        } else {
+            "none"
+        };
         let umu_gid = game
             .steam_appid
             .map(|id| format!("umu-{id}"))
+            .or_else(|| crate::umu_db::lookup(&game.name, store))
             .unwrap_or_else(|| game.id.clone());
         let (mut c, desc) = runner::command(&Launch {
             runner: &r,
@@ -261,6 +270,7 @@ pub fn launch_game(
             exe: &game.exe,
             args: &args,
             game_id: &umu_gid,
+            store,
         })?;
         if let Some(appid) = game.steam_appid {
             let s = appid.to_string();

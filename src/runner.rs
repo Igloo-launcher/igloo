@@ -202,6 +202,9 @@ pub struct Launch<'a> {
     pub exe: &'a Path,
     pub args: &'a [String],
     pub game_id: &'a str,
+    /// The store umu should treat the game as ("egs" for Epic, "none" otherwise);
+    /// it decides which per-game fixes and online handling umu applies.
+    pub store: &'a str,
 }
 
 pub fn command(l: &Launch) -> Result<(Command, String), String> {
@@ -228,7 +231,7 @@ pub fn command(l: &Launch) -> Result<(Command, String), String> {
                     .env("WINEPREFIX", l.prefix)
                     .env("PROTONPATH", &l.runner.path)
                     .env("GAMEID", l.game_id)
-                    .env("STORE", "none");
+                    .env("STORE", l.store);
                 Ok((c, format!("{} through umu-run", l.runner.name)))
             } else {
                 let pfx = l.prefix.join("pfx");
