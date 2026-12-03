@@ -205,6 +205,134 @@ pub fn account() -> Option<String> {
     field_str(&text, "displayName")
 }
 
+/// The page legendary's own CLI opens for web sign-in; it ends on a JSON snippet
+/// holding the `authorizationCode` that `legendary auth --code` exchanges.
+pub const LOGIN_URL: &str = "https://legendary.gl/epiclogin";
+
+/// Where saved Epic logins live, one file per account (the full legendary user.json).
+pub fn accounts_dir() -> PathBuf {
+    crate::paths::data_root().join("epic-accounts")
+}
+
+/// Accepts whatever the sign-in page hands over: the bare code, the whole JSON
+/// snippet, or a URL carrying `authorizationCode=` as a query parameter.
+pub fn extract_code(paste: &str) -> Result<String, String> {
+    let s = paste.trim();
+    if s.is_empty() {
+        return Err("Paste the code the Epic page shows after logging in.".to_string());
+    }
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(s) {
+        if let Some(c) = v.get("authorizationCode").and_then(|c| c.as_str()) {
+            return Ok(c.to_string());
+        }
+    }
+    if let Some(pos) = s.find("authorizationCode=") {
+        let rest = &s[pos + "authorizationCode=".len()..];
+        let end = rest.find(['&', ' ', '"']).unwrap_or(rest.len());
+        let c = &rest[..end];
+        if !c.is_empty() {
+            return Ok(c.to_string());
+        }
+    }
+    let bare = s.trim_matches('"');
+    if !bare.is_empty() && bare.len() > 8 && !bare.contains(char::is_whitespace) {
+        return Ok(bare.to_string());
+    }
+    Err(
+        "That does not look like the sign-in code. Copy the whole JSON snippet the page shows."
+            .to_string(),
+    )
+}
+
+/// Runs `legendary auth --code`; exchanges the web code for a saved login.
+pub fn auth_with_code(bin: &Path, code: &str) -> Result<(), String> {
+    let mut cmd = Command::new(bin);
+    cmd.args(["auth", "--code", code]).env("NO_COLOR", "1");
+    let out = timed_output(cmd, 90).map_err(|e| format!("Could not run legendary: {e}"))?;
+    if !out.status.success() {
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let last = text
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("unknown error");
+        return Err(last.trim().to_string());
+    }
+    Ok(())
+}
+
+/// Runs `legendary auth --delete`; removes the current login.
+pub fn auth_delete(bin: &Path) -> Result<(), String> {
+    let mut cmd = Command::new(bin);
+    cmd.args(["auth", "--delete"]).env("NO_COLOR", "1");
+    let out = timed_output(cmd, 60).map_err(|e| format!("Could not run legendary: {e}"))?;
+    if !out.status.success() {
+        return Err("legendary refused to remove the current login.".to_string());
+    }
+    Ok(())
+}
+
+/// The raw legendary login data, for backups while a new sign-in is in flight.
+pub fn current_user_json() -> Option<String> {
+    std::fs::read_to_string(config_dir().join("user.json")).ok()
+}
+
+/// Restores a login saved by [`current_user_json`]; used when a new sign-in fails
+/// so the previous account is not lost.
+pub fn restore_user_json(text: &str) {
+    let _ = crate::paths::write_atomic(&config_dir().join("user.json"), text.as_bytes());
+}
+
+/// Saves the current login as a named account file. Returns the display name.
+pub fn save_current_account() -> Result<String, String> {
+    let text = current_user_json().ok_or("There is no login to save.")?;
+    let name = field_str(&text, "displayName").unwrap_or_default();
+    let label = if name.is_empty() {
+        field_str(&text, "account_id").unwrap_or_else(|| "account".to_string())
+    } else {
+        name.clone()
+    };
+    let dir = accounts_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {dir:?}: {e}"))?;
+    let file = dir.join(format!("{}.json", crate::paths::slug(&label)));
+    crate::paths::write_atomic(&file, text.as_bytes())
+        .map_err(|e| format!("Could not save the account: {e}"))?;
+    Ok(if name.is_empty() { label } else { name })
+}
+
+/// The display names of every saved Epic login.
+pub fn list_accounts() -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(accounts_dir()) {
+        for e in rd.flatten() {
+            let fname = e.file_name().to_string_lossy().into_owned();
+            if let Some(stem) = fname.strip_suffix(".json") {
+                if stem != "current" {
+                    out.push(stem.to_string());
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Puts a saved login back into legendary's config so it becomes the active one.
+pub fn switch_account(slug: &str) -> Result<(), String> {
+    let file = accounts_dir().join(format!("{slug}.json"));
+    let text =
+        std::fs::read_to_string(&file).map_err(|_| "That account is not saved any more.")?;
+    crate::paths::write_atomic(&config_dir().join("user.json"), text.as_bytes())
+        .map_err(|e| format!("Could not switch the login: {e}"))?;
+    // Entitlements are per account; a stale cache would confuse the next read.
+    let _ = std::fs::remove_file(config_dir().join("entitlements.json"));
+    Ok(())
+}
+
 /// Finds the `legendary` binary: an explicit path first, then `PATH`, then the
 /// places `pipx` and `pip --user` install it.
 pub fn find(override_path: &str) -> Option<PathBuf> {
@@ -1475,6 +1603,28 @@ Available games:
         assert_eq!(brotato.folder, "Brotato", "empty folder_name falls back to the app name");
         assert!(brotato.catalog_id.is_empty(), "the cache has no catalog ids");
         assert!(parse_heroic_library("not json", &[]).is_empty());
+    }
+
+    #[test]
+    fn extract_code_takes_code_json_or_link() {
+        let raw = "eyJhbGciOiJIUzI1NiJ9.test.signature";
+        assert_eq!(super::extract_code(raw).unwrap(), raw);
+        assert_eq!(
+            super::extract_code(&format!("\"{raw}\"")).unwrap(),
+            raw
+        );
+        assert_eq!(
+            super::extract_code(&format!("{{\"authorizationCode\":\"{raw}\",\"expiresInSeconds\":7199}}"))
+                .unwrap(),
+            raw
+        );
+        assert_eq!(
+            super::extract_code(&format!("https://www.epicgames.com/id/api/redirect?clientId=x&authorizationCode={raw}&sid=y"))
+                .unwrap(),
+            raw
+        );
+        assert!(super::extract_code("").is_err());
+        assert!(super::extract_code("not a code at all, this sentence has spaces").is_err());
     }
 
 }

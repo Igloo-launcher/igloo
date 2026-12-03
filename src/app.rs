@@ -109,6 +109,10 @@ pub enum Modal {
         title: String,
         base: String,
     },
+    /// Browser sign-in to Epic: open the page, paste the code, legendary saves it.
+    EpicAuth {
+        paste: String,
+    },
 }
 
 pub struct Discovery {
@@ -545,6 +549,88 @@ impl App {
         let tex = ctx.load_texture(id, image, egui::TextureOptions::LINEAR);
         self.brand_tex.insert(store.to_string(), tex.clone());
         Some(tex)
+    }
+
+    /// Opens the Epic sign-in dialog.
+    pub fn epic_open_signin(&mut self) {
+        self.modal = Some(Modal::EpicAuth { paste: String::new() });
+    }
+
+    /// Exchanges the pasted web code for a legendary login, saves it as a named
+    /// account and re-reads the library. The previous login is backed up and put
+    /// back if the exchange fails.
+    pub fn epic_finish_signin(&mut self, paste: String, ctx: &egui::Context) {
+        let code = match crate::epic::extract_code(&paste) {
+            Ok(c) => c,
+            Err(e) => {
+                self.notify(e, true);
+                return;
+            }
+        };
+        let Some(bin) = self
+            .epic_bin
+            .clone()
+            .or_else(|| crate::epic::find(&self.s.epic_path))
+        else {
+            self.notify("No legendary found; install it first.", true);
+            return;
+        };
+        let backup = crate::epic::current_user_json();
+        if backup.is_some() {
+            if let Err(e) = crate::epic::auth_delete(&bin) {
+                self.notify(format!("Could not clear the current login first: {e}"), true);
+                return;
+            }
+        }
+        if let Err(e) = crate::epic::auth_with_code(&bin, &code) {
+            if let Some(text) = backup {
+                crate::epic::restore_user_json(&text);
+            }
+            self.notify(format!("Sign-in failed: {e}"), true);
+            return;
+        }
+        match crate::epic::save_current_account() {
+            Ok(name) => {
+                self.epic_account = Some(name.clone());
+                self.notify(format!("Signed in as {name}. Reading the library…"), false);
+                self.modal = None;
+                self.epic_refresh(ctx);
+            }
+            Err(e) => self.notify(e, true),
+        }
+    }
+
+    /// Makes a saved login the active one and re-reads the library.
+    pub fn epic_switch_account(&mut self, slug: &str, ctx: &egui::Context) {
+        if let Err(e) = crate::epic::switch_account(slug) {
+            self.notify(e, true);
+            return;
+        }
+        let shown = crate::epic::account().unwrap_or_else(|| slug.to_string());
+        self.epic_account = Some(shown.clone());
+        self.epic_games.clear();
+        self.epic_info.clear();
+        self.notify(format!("Switched to {shown}. Reading the library…"), false);
+        self.epic_refresh(ctx);
+    }
+
+    /// Removes the current login (a saved account file keeps it restorable).
+    pub fn epic_sign_out(&mut self, ctx: &egui::Context) {
+        let bin = self
+            .epic_bin
+            .clone()
+            .or_else(|| crate::epic::find(&self.s.epic_path));
+        if let Some(bin) = bin {
+            if let Err(e) = crate::epic::auth_delete(&bin) {
+                self.notify(format!("Could not sign out: {e}"), true);
+                return;
+            }
+        }
+        self.epic_account = None;
+        self.epic_games.clear();
+        self.epic_info.clear();
+        self.notify("Signed out of Epic. Saved accounts stay in the account menu.", false);
+        self.epic_refresh(ctx);
     }
 
     pub fn notify(&mut self, msg: impl Into<String>, error: bool) {

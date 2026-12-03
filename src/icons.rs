@@ -21,6 +21,7 @@ pub const CHECK: &str = "\u{e182}";
 pub const CHECK_CIRCLE: &str = "\u{e184}";
 pub const EXPORT: &str = "\u{eaf0}";
 pub const DESKTOP: &str = "\u{e560}";
+pub const USER_CIRCLE: &str = "\u{e4c4}";
 pub const GEAR: &str = "\u{e270}";
 pub const LIBRARY: &str = "\u{e758}";
 pub const PULSE: &str = "\u{e000}";

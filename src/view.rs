@@ -2782,6 +2782,50 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
             "Uses the legendary CLI with the login you already have. Nothing is purchased here.",
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // Account switcher: the real sign-in lives in the browser, saved logins
+            // swap with one click.
+            let (chip, hover) = match app.epic_account.clone() {
+                Some(name) => (with(ic::USER_CIRCLE, &name), "Switch or add Epic accounts"),
+                None => (with(ic::USER_CIRCLE, "Sign in"), "Sign in to Epic Games"),
+            };
+            let account_resp = ui
+                .add(
+                    egui::Button::new(egui::RichText::new(chip).small().color(theme::MUTED))
+                        .fill(theme::RAISED)
+                        .stroke(Stroke::NONE),
+                )
+                .on_hover_text(hover);
+            egui::Popup::menu(&account_resp).show(|ui| {
+                ui.set_min_width(160.0);
+                if let Some(name) = app.epic_account.clone() {
+                    ui.label(small(format!("Signed in as {name}")));
+                    ui.separator();
+                }
+                let accounts = crate::epic::list_accounts();
+                let current = app.epic_account.clone().map(|n| crate::paths::slug(&n));
+                for slug in &accounts {
+                    if current.as_deref() == Some(slug.as_str()) {
+                        continue;
+                    }
+                    if ui.button(with(ic::USER_CIRCLE, slug)).clicked() {
+                        app.epic_switch_account(slug, &ctx);
+                        ui.close();
+                    }
+                }
+                if !accounts.is_empty() {
+                    ui.separator();
+                }
+                if ui.button(with(ic::PLUS, "Add account…")).clicked() {
+                    app.epic_open_signin();
+                    ui.close();
+                }
+                if app.epic_account.is_some()
+                    && ui.button(with(ic::UNDO, "Sign out")).clicked()
+                {
+                    app.epic_sign_out(&ctx);
+                    ui.close();
+                }
+            });
             if app.epic_bin.is_some()
                 && ui
                     .add_enabled(
@@ -2825,12 +2869,19 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
         });
         return;
     }
-    if let Some(err) = &app.epic_error {
+    if let Some(err) = app.epic_error.clone() {
         card(ui, |ui| {
             ui.label(egui::RichText::new(with(ic::WARNING, "Could not read the library")).color(theme::HEAD));
             ui.add(egui::Label::new(small(err.clone())).wrap());
-            ui.add_space(6.0);
-            ui.label(small("If this says you are not signed in, run `legendary auth` once in a terminal."));
+            if !crate::epic::logged_in() {
+                ui.add_space(8.0);
+                ui.label(small(
+                    "Sign in once in the browser and Igloo keeps using that login from here on.",
+                ));
+                if ui.add_enabled(!running, primary(&with(ic::USER_CIRCLE, "Sign in to Epic"))).clicked() {
+                    app.epic_open_signin();
+                }
+            }
         });
         return;
     }
@@ -4619,6 +4670,60 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                     });
                 });
             if !open || moved {
+                keep = None;
+            }
+        }
+        Modal::EpicAuth { mut paste } => {
+            let mut open = true;
+            let mut signed = false;
+            egui::Window::new("Sign in to Epic Games")
+                .collapsible(false)
+                .resizable(false)
+                .default_width(500.0)
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.add(egui::Label::new(small(
+                        "The sign-in page opens in your browser, like a store's own website. \
+                         After logging in, that page shows a JSON snippet; copy all of it and \
+                         paste it here. Igloo keeps the login in legendary's own folder, and \
+                         nothing is bought or downloaded by signing in.",
+                    )).wrap());
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(secondary(&with(ic::GLOBE, "Open the sign-in page")))
+                            .clicked()
+                        {
+                            match crate::dialogs::open(crate::epic::LOGIN_URL) {
+                                Ok(()) => {}
+                                Err(e) => app.notify(e, true),
+                            }
+                        }
+                        ui.label(small(format!("If nothing opens: {}", crate::epic::LOGIN_URL)));
+                    });
+                    ui.add_space(8.0);
+                    ui.label("Sign-in code");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut paste)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(460.0),
+                    );
+                    ui.label(small(
+                        "The whole JSON snippet works too, and a link holding the code.",
+                    ));
+                    ui.add_space(12.0);
+                    if ui
+                        .add_enabled(
+                            !paste.trim().is_empty(),
+                            primary(&with(ic::USER_CIRCLE, "Finish sign in")),
+                        )
+                        .clicked()
+                    {
+                        app.epic_finish_signin(paste.clone(), ctx);
+                        signed = true;
+                    }
+                });
+            if !open || signed {
                 keep = None;
             }
         }
