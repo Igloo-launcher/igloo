@@ -4752,6 +4752,9 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                 keep = None;
             } else if let Some(next) = switch_pane {
                 keep = Some(Modal::EpicAccounts { add: next, paste });
+            } else {
+                // The window stays open: re-commit the modal every frame.
+                keep = Some(Modal::EpicAccounts { add, paste });
             }
         }
     }
