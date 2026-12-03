@@ -726,7 +726,25 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let repaint = ctx.clone();
         std::thread::spawn(move || {
-            let games = crate::epic::owned_games(&bin);
+            // Epic's launcher API has outage days (HTTP 500), which takes legendary's
+            // whole list down. Heroic keeps a cached copy of the same library, so a
+            // failed live read falls back to that instead of an empty shelf.
+            let games = match crate::epic::owned_games(&bin) {
+                Ok(games) => Ok(games),
+                Err(e) => {
+                    let msg = if e.contains("500") {
+                        "Epic's servers are erroring right now. Showing the last library \
+                         Heroic saved; try again later."
+                            .to_string()
+                    } else {
+                        e
+                    };
+                    match crate::epic::heroic_library_cache() {
+                        Ok(cached) if !cached.is_empty() => Ok(cached),
+                        _ => Err(msg),
+                    }
+                }
+            };
             let installed = crate::epic::installed_info(&bin);
             let _ = tx.send(games.map(|g| (g, installed)));
             repaint.request_repaint();

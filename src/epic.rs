@@ -352,6 +352,81 @@ fn heroic_native_flags() -> std::collections::HashMap<String, bool> {
     out
 }
 
+/// Reads Heroic's cached copy of the Epic library. When Epic's launcher API is
+/// erroring (it has handed out 500s for whole days), `legendary list-games` cannot
+/// list anything, but Heroic already saved the whole shelf in
+/// `store_cache/legendary_library.json`; borrowing it keeps the Stores page alive
+/// until Epic recovers. The cache lacks `catalog_item_id`, so store descriptions
+/// fall back to the honest copy for cache-sourced entries.
+pub fn heroic_library_cache() -> Result<Vec<EpicGame>, String> {
+    let mut last_err = "No cached Epic library was found. Try again when Epic's servers are back.".to_string();
+    for root in [
+        crate::paths::home().join(".var/app/com.heroicgameslauncher.hgl/config/heroic"),
+        crate::paths::home().join(".config/heroic"),
+    ] {
+        let path = root.join("store_cache").join("legendary_library.json");
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let games = parse_heroic_library(&text, &installed());
+        if !games.is_empty() {
+            return Ok(games);
+        }
+        last_err = format!("Heroic's library cache could not be read ({path:?}).");
+    }
+    Err(last_err)
+}
+
+/// Maps Heroic's `store_cache/legendary_library.json` into `EpicGame`s. It is a
+/// different shape from legendary's own listing: `folder_name` is a direct field,
+/// there is no `asset_infos` (so no catalog id and no platform list).
+pub fn parse_heroic_library(text: &str, installed_names: &[String]) -> Vec<EpicGame> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
+    };
+    let Some(list) = v.get("library").and_then(|l| l.as_array()) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|e| {
+            let app_name = e.get("app_name")?.as_str()?.to_string();
+            let title = e
+                .get("title")
+                .and_then(|s| s.as_str())
+                .unwrap_or(&app_name)
+                .to_string();
+            let folder = e
+                .get("folder_name")
+                .and_then(|s| s.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&app_name)
+                .to_string();
+            Some(EpicGame {
+                app_name: app_name.clone(),
+                title,
+                installed: installed_names.contains(&app_name),
+                developer: e
+                    .get("developer")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                folder,
+                native: e
+                    .get("is_linux_native")
+                    .and_then(|b| b.as_bool())
+                    .unwrap_or(false),
+                namespace: e
+                    .get("namespace")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                catalog_id: String::new(),
+                linux: false,
+            })
+        })
+        .collect()
+}
+
 /// An installed Epic game, as `legendary list-installed --json` reports it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InstalledGame {
@@ -1376,6 +1451,30 @@ Available games:
         assert_eq!(slug_of("Fallout 2: A Post Nuclear Role Playing Game"), "fallout-2-a-post-nuclear-role-playing-game");
         assert_eq!(slug_of("Rocket League\u{00ae}"), "rocket-league");
         assert_eq!(slug_of("fallout2"), "fallout2");
+    }
+
+    #[test]
+    fn heroic_library_cache_maps_to_epic_games() {
+        let raw = r#"{"__timestamp":{"library":"Thu Dec 03 2026"},"library":[
+            {"app_name":"Sugar","title":"Rocket League","developer":"Psyonix LLC",
+             "folder_name":"rocketleague","namespace":"ns1","is_linux_native":false},
+            {"app_name":"Brotato","title":"Brotato","developer":"Blobfish",
+             "folder_name":"","namespace":"ns2","is_linux_native":true}]}"#;
+        let games = parse_heroic_library(raw, &["Brotato".to_string()]);
+        assert_eq!(games.len(), 2);
+        let rocket = &games[0];
+        assert_eq!(rocket.app_name, "Sugar");
+        assert_eq!(rocket.title, "Rocket League");
+        assert_eq!(rocket.folder, "rocketleague");
+        assert_eq!(rocket.namespace, "ns1");
+        assert!(!rocket.installed, "not in the installed list");
+        assert!(!rocket.native);
+        let brotato = &games[1];
+        assert!(brotato.installed, "cache entry flagged by legendary's installed.json");
+        assert!(brotato.native, "Heroic's is_linux_native drives the penguin");
+        assert_eq!(brotato.folder, "Brotato", "empty folder_name falls back to the app name");
+        assert!(brotato.catalog_id.is_empty(), "the cache has no catalog ids");
+        assert!(parse_heroic_library("not json", &[]).is_empty());
     }
 
 }
