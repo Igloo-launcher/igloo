@@ -2788,12 +2788,9 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                 Some(name) => (with(ic::USER_CIRCLE, &name), "Switch or add Epic accounts"),
                 None => (with(ic::USER_CIRCLE, "Sign in"), "Sign in to Epic Games"),
             };
+            // Same button style as Refresh so it clearly reads as clickable.
             let account_resp = ui
-                .add(
-                    egui::Button::new(egui::RichText::new(chip).small().color(theme::MUTED))
-                        .fill(theme::RAISED)
-                        .stroke(Stroke::NONE),
-                )
+                .add(secondary(&chip))
                 .on_hover_text(hover);
             egui::Popup::menu(&account_resp).show(|ui| {
                 ui.set_min_width(160.0);
