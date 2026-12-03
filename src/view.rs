@@ -464,74 +464,61 @@ fn sidebar(app: &mut App, ui: &mut egui::Ui) {
             });
             ui.add_space(6.0);
 
-            // Two filter pills plus a store-filter menu button across the sidebar.
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                const MENU_W: f32 = 28.0;
-                let pill_w = ((ui.available_width() - MENU_W - 8.0) / 2.0).max(52.0);
-                for (f, label) in [(Filter::All, "All"), (Filter::Offline, "Offline")] {
-                    let active = app.filter == f;
-                    let b = egui::Button::new(
-                        RichText::new(label)
-                            .small()
-                            .color(if active { theme::BLACK } else { theme::MUTED }),
-                    )
-                    .fill(if active { theme::WHITE } else { theme::RAISED })
-                    .stroke(Stroke::NONE)
-                    .min_size(Vec2::new(pill_w, 28.0));
-                    if ui.add_sized([pill_w, 28.0], b).clicked() {
+            // One filter button across the sidebar: the funnel opens a menu that holds
+            // the offline filter and one entry per store; the label shows what is on.
+            let current = match app.filter {
+                Filter::All => "All games".to_string(),
+                Filter::Offline => "Offline".to_string(),
+                f => f.store_label().unwrap_or_default().to_string(),
+            };
+            let filter_resp = ui.add_sized(
+                [ui.available_width(), 28.0],
+                egui::Button::new(
+                    RichText::new(with(ic::FILTER, &current))
+                        .small()
+                        .color(theme::MUTED),
+                )
+                .fill(theme::RAISED)
+                .stroke(Stroke::NONE),
+            );
+            filter_resp.clone().on_hover_text("Filter the library");
+            egui::Popup::menu(&filter_resp).show(|ui| {
+                ui.set_min_width(140.0);
+                if ui.button("All games").clicked() {
+                    app.filter = Filter::All;
+                    ui.close();
+                }
+                if ui.button("Offline only").clicked() {
+                    app.filter = Filter::Offline;
+                    ui.close();
+                }
+                ui.separator();
+                for f in [
+                    Filter::Steam,
+                    Filter::Epic,
+                    Filter::Heroic,
+                    Filter::Faugus,
+                    Filter::Manual,
+                ] {
+                    let label = f.store_label().unwrap_or_default();
+                    // The real store mark where one is embedded, aspect-fit into a
+                    // 16 px box; a glyph otherwise.
+                    let btn = match app.brand_texture(ui.ctx(), label) {
+                        Some(tex) => {
+                            let sz = tex.size_vec2();
+                            let s = 16.0 / sz.x.max(sz.y);
+                            egui::Button::image_and_text(
+                                egui::Image::new((tex.id(), sz * s)).tint(theme::MUTED),
+                                label,
+                            )
+                        }
+                        None => egui::Button::new(with(ic::store_icon(label), label)),
+                    };
+                    if ui.add(btn).clicked() {
                         app.filter = f;
-                    }
-                }
-                // Store filter: one menu button, one entry per store games actually
-                // come from, plus the active store name on the button when set.
-                let filter_resp = ui.add_sized(
-                    [MENU_W, 28.0],
-                    egui::Button::new(
-                        RichText::new(ic::FILTER).small().color(theme::MUTED),
-                    )
-                    .fill(theme::RAISED)
-                    .stroke(Stroke::NONE),
-                );
-                if let Some(store) = app.filter.store_label() {
-                    filter_resp.clone().on_hover_text(format!("Filtering by {store}"));
-                } else {
-                    filter_resp.clone().on_hover_text("Filter by store");
-                }
-                egui::Popup::menu(&filter_resp).show(|ui| {
-                    ui.set_min_width(140.0);
-                    if ui.button("All stores").clicked() {
-                        app.filter = Filter::All;
                         ui.close();
                     }
-                    ui.separator();
-                    for f in [
-                        Filter::Steam,
-                        Filter::Epic,
-                        Filter::Heroic,
-                        Filter::Faugus,
-                        Filter::Manual,
-                    ] {
-                        let label = f.store_label().unwrap_or_default();
-                        // The real store mark where one is embedded, aspect-fit into a
-                        // 16 px box; a glyph otherwise.
-                        let btn = match app.brand_texture(ui.ctx(), label) {
-                            Some(tex) => {
-                                let sz = tex.size_vec2();
-                                let s = 16.0 / sz.x.max(sz.y);
-                                egui::Button::image_and_text(
-                                    egui::Image::new((tex.id(), sz * s)).tint(theme::MUTED),
-                                    label,
-                                )
-                            }
-                            None => egui::Button::new(with(ic::store_icon(label), label)),
-                        };
-                        if ui.add(btn).clicked() {
-                            app.filter = f;
-                            ui.close();
-                        }
-                    }
-                });
+                }
             });
             ui.add_space(8.0);
 

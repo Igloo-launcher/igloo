@@ -1265,6 +1265,24 @@ impl App {
             return Some(id);
         }
         let exe = inst.exe.clone().unwrap_or_else(|| inst.path.clone());
+        // The same install may already be in the library under another store's key
+        // (a Heroic or Faugus import). Adopt that entry instead of adding a twin.
+        let twin = self
+            .lib
+            .games
+            .iter()
+            .position(|g| g.exe.as_os_str() == exe.as_os_str());
+        if let Some(i) = twin {
+            let id = self.lib.games[i].id.clone();
+            self.lib.games[i].source = "Epic".into();
+            self.lib.games[i].source_key = format!("epic:{app_name}");
+            self.lib.save();
+            if navigate {
+                self.selected = Some(id.clone());
+                self.page = Page::Library;
+            }
+            return Some(id);
+        }
         if !exe.is_file() {
             if navigate {
                 self.notify(

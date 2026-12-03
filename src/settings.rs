@@ -312,10 +312,30 @@ pub struct Library {
 impl Library {
     pub fn load() -> Self {
         let path = crate::paths::library_file();
-        std::fs::read_to_string(&path)
+        let mut lib: Library = std::fs::read_to_string(&path)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        lib.dedup_exes();
+        lib
+    }
+
+    /// Two entries pointing at the same program are one game: a store import and an
+    /// "Add to library" click could both add it. The first entry wins; this runs on
+    /// every load so an old duplicate disappears without a migration script.
+    pub fn dedup_exes(&mut self) {
+        let mut seen: Vec<String> = Vec::new();
+        self.games.retain(|g| {
+            let key = g.exe.to_string_lossy().to_lowercase();
+            if key.is_empty() {
+                return true;
+            }
+            if seen.contains(&key) {
+                return false;
+            }
+            seen.push(key);
+            true
+        });
     }
 
     pub fn save(&self) {
@@ -362,6 +382,37 @@ mod tests {
         });
         let id2 = lib.unique_id("Hades II");
         assert_ne!(id1, id2);
+    }
+
+    #[test]
+    fn duplicate_exes_collapse_to_one_game() {
+        let mut lib = Library::default();
+        lib.games.push(Game {
+            id: "g0".into(),
+            name: "Rocket League".into(),
+            exe: "/mnt/games/epic_games_wine/Rocket_league/rocketleague/Binaries/Win64/Launcher.exe"
+                .into(),
+            source_key: "heroic:Sugar".into(),
+            ..Game::default()
+        });
+        // Case differs, still the same file on a case-insensitive mount.
+        lib.games.push(Game {
+            id: "g1".into(),
+            name: "Rocket League".into(),
+            exe: "/MNT/GAMES/epic_games_wine/Rocket_league/rocketleague/Binaries/Win64/Launcher.exe"
+                .into(),
+            source_key: "epic:Sugar".into(),
+            ..Game::default()
+        });
+        lib.games.push(Game {
+            id: "g2".into(),
+            name: "No exe yet".into(),
+            source_key: "manual:x".into(),
+            ..Game::default()
+        });
+        lib.dedup_exes();
+        assert_eq!(lib.games.len(), 2, "the twin collapses, the no-exe game stays");
+        assert_eq!(lib.games[0].source_key, "heroic:Sugar", "first entry wins");
     }
 
     #[test]
