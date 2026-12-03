@@ -1579,7 +1579,19 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
     card(ui, |ui| {
         readable_body(ui);
         ui.horizontal(|ui| {
-            let btn_reserve = 200.0;
+            // Reserve exactly the "Apply recommended" button's width plus padding,
+            // so the description cannot run underneath it.
+            let btn_w = ui
+                .painter()
+                .layout_no_wrap(
+                    with(ic::LIGHTNING, "Apply recommended"),
+                    egui::FontId::proportional(15.5),
+                    theme::TEXT,
+                )
+                .size()
+                .x
+                + 34.0;
+            let btn_reserve = btn_w.max(200.0);
             ui.vertical(|ui| {
                 ui.set_max_width((ui.available_width() - btn_reserve).max(200.0));
                 section_title(ui, "Hardware-aware tuning");

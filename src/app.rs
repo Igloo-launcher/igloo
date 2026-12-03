@@ -204,7 +204,12 @@ pub struct App {
     pub epic_error: Option<String>,
     pub epic_fetching: bool,
     pub epic_filter: String,
-    epic_rx: Option<Receiver<Result<(Vec<crate::epic::EpicGame>, Vec<crate::epic::InstalledGame>), String>>>,
+    epic_rx: Option<
+        Receiver<(
+            Result<(Vec<crate::epic::EpicGame>, Vec<crate::epic::InstalledGame>), String>,
+            Option<String>,
+        )>,
+    >,
     /// Which app a fast "check for updates" is running for, so its button can show progress.
     pub epic_checking: Option<String>,
     /// app_name → latest version, for games a check found an update for. Drives the Update button.
@@ -654,7 +659,22 @@ impl App {
         self.s.save();
     }
 
-    pub fn add_game(&mut self, name: String, exe: PathBuf, native: bool) {
+    /// Adds a manual game, or selects the existing one when the same program is
+    /// already in the library (the + .exe button can be pressed twice). Returns the
+    /// id of the entry that ended up selected.
+    pub fn add_game(&mut self, name: String, exe: PathBuf, native: bool) -> String {
+        if let Some(g) = self
+            .lib
+            .games
+            .iter()
+            .find(|g| g.exe.as_os_str() == exe.as_os_str())
+        {
+            let id = g.id.clone();
+            self.select(id.clone());
+            self.page = Page::Library;
+            self.tab = Tab::Overview;
+            return id;
+        }
         let id = self.lib.unique_id(&name);
         let mut game = Game {
             id: id.clone(),
@@ -670,9 +690,10 @@ impl App {
         }
         self.lib.games.push(game);
         self.lib.save();
-        self.select(id);
+        self.select(id.clone());
         self.page = Page::Library;
         self.tab = Tab::Overview;
+        id
     }
 
     pub fn apply_recommended_to(&mut self, id: &str) {
@@ -844,13 +865,17 @@ impl App {
             // Epic's launcher API has outage days (HTTP 500), which takes legendary's
             // whole list down. Heroic keeps a cached copy of the same library, so a
             // failed live read falls back to that instead of an empty shelf.
+            let mut notice: Option<String> = None;
             let games = match crate::epic::owned_games(&bin) {
                 Ok(games) => Ok(games),
                 Err(e) => {
                     let msg = if e.contains("500") {
-                        "Epic's servers are erroring right now. Showing the last library \
-                         Heroic saved; try again later."
-                            .to_string()
+                        notice = Some(
+                            "Epic's servers are erroring right now, so this shelf is the last \
+                             library Heroic saved. Games may be missing until Epic recovers."
+                                .to_string(),
+                        );
+                        "Epic outage".to_string()
                     } else {
                         e
                     };
@@ -861,7 +886,7 @@ impl App {
                 }
             };
             let installed = crate::epic::installed_info(&bin);
-            let _ = tx.send(games.map(|g| (g, installed)));
+            let _ = tx.send((games.map(|g| (g, installed)), notice.clone()));
             repaint.request_repaint();
         });
         self.epic_rx = Some(rx);
@@ -1727,7 +1752,7 @@ impl App {
 
         if let Some(rx) = &self.epic_rx {
             match rx.try_recv() {
-                Ok(res) => {
+                Ok((res, notice)) => {
                 self.epic_fetching = false;
                 self.epic_rx = None;
                 match res {
@@ -1770,6 +1795,11 @@ impl App {
                             if self.add_epic_game(&name, false).is_some() {
                                 self.pending_add = None;
                             }
+                        }
+                        // Epic being down while Heroic's cache saved the shelf must not
+                        // look like a fully normal refresh.
+                        if let Some(note) = notice {
+                            self.notify(note, false);
                         }
                     }
                     Err(e) => {
@@ -1836,15 +1866,24 @@ impl App {
             }
         }
         if let Some(rx) = &self.epic_info_rx {
-            if let Ok((app, res, desc)) = rx.try_recv() {
-                self.epic_info_rx = None;
-                self.epic_info_loading = None;
-                if let Ok(info) = res {
-                    self.epic_info.insert(app.clone(), info);
+            match rx.try_recv() {
+                Ok((app, res, desc)) => {
+                    self.epic_info_rx = None;
+                    self.epic_info_loading = None;
+                    if let Ok(info) = res {
+                        self.epic_info.insert(app.clone(), info);
+                    }
+                    if let Some(text) = desc {
+                        self.epic_desc.insert(app, text);
+                    }
                 }
-                if let Some(text) = desc {
-                    self.epic_desc.insert(app, text);
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    // The worker died mid-read; a wedged spinner is worse than
+                    // a missing size line.
+                    self.epic_info_rx = None;
+                    self.epic_info_loading = None;
                 }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }
 
