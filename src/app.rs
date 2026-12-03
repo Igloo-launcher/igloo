@@ -563,7 +563,7 @@ impl App {
     /// main window.
     pub fn epic_open_signin(&mut self, ctx: &egui::Context) {
         let main = ctx.input(|i| i.viewport().outer_rect).unwrap_or(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1392.0, 888.0)));
-        let (w, h) = (560.0, 470.0);
+        let (w, h) = (540.0, 420.0);
         let x = (main.left() + main.right() - w) / 2.0;
         let y = (main.top() + main.bottom() - h) / 2.0;
         self.signin_pos = Some(egui::pos2(x.max(0.0), y.max(0.0)));

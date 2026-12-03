@@ -85,7 +85,9 @@ fn epic_signin_viewport(app: &mut App, ctx: &egui::Context) {
     let builder = {
         let mut b = egui::ViewportBuilder::default()
             .with_title("Sign in to Epic Games")
-            .with_inner_size(egui::vec2(560.0, 470.0));
+            .with_inner_size(egui::vec2(560.0, 470.0))
+            // Take focus when it opens, or it lands under the main window.
+            .with_active(true);
         if let Some(p) = app.signin_pos {
             b = b.with_position(p);
         }
@@ -100,47 +102,66 @@ fn epic_signin_viewport(app: &mut App, ctx: &egui::Context) {
             if ui.input(|i| i.viewport().close_requested()) {
                 app2.signin_open = false;
             }
-            ui.add_space(14.0);
-            ui.label(theme::bold("Sign in to Epic Games").size(20.0));
-            ui.add_space(10.0);
-            ui.add(egui::Label::new(small(
-                "The sign-in page opens in your browser, like a store's own website. After \
-                 logging in, that page shows a JSON snippet; copy all of it and paste it \
-                 here. Igloo keeps the login in legendary's own folder, and nothing is \
-                 bought or downloaded by signing in.",
-            )).wrap());
-            ui.add_space(10.0);
-            if ui
-                .add(secondary(&with(ic::GLOBE, "Open the sign-in page")))
-                .clicked()
-            {
-                match crate::dialogs::open(crate::epic::LOGIN_URL) {
-                    Ok(()) => {}
-                    Err(e) => app2.notify(e, true),
-                }
-            }
-            ui.label(small(format!("If nothing opens: {}", crate::epic::LOGIN_URL)));
-            ui.add_space(8.0);
-            ui.label("Sign-in code");
-            ui.add(
-                egui::TextEdit::singleline(&mut app2.signin_paste)
-                    .font(egui::TextStyle::Monospace)
-                    .desired_width(500.0),
-            );
-            ui.label(small(
-                "The whole JSON snippet works too, and a link holding the code.",
-            ));
-            ui.add_space(12.0);
-            if ui
-                .add_enabled(
-                    !app2.signin_paste.trim().is_empty(),
-                    primary(&with(ic::USER_CIRCLE, "Finish sign in")),
-                )
-                .clicked()
-            {
-                let paste = app2.signin_paste.clone();
-                app2.epic_finish_signin(paste, &ctx2);
-            }
+            // Margins and a tighter layout: the system title bar already carries the
+            // window name, so no in-content heading.
+            egui::Frame::new()
+                .fill(theme::BG)
+                .inner_margin(egui::Margin::same(24))
+                .show(ui, |ui| {
+                    ui.set_max_width(ui.available_width());
+                    ui.add(
+                        egui::Label::new(small(
+                            "The sign-in page opens in your browser, like a store's own \
+                             website. After logging in, that page shows a JSON snippet; \
+                             copy all of it and paste it here. Igloo keeps the login in \
+                             legendary's own folder, and nothing is bought or downloaded \
+                             by signing in.",
+                        )).wrap(),
+                    );
+                    ui.add_space(14.0);
+                    if ui
+                        .add(secondary(&with(ic::GLOBE, "Open the sign-in page")))
+                        .clicked()
+                    {
+                        match crate::dialogs::open(crate::epic::LOGIN_URL) {
+                            Ok(()) => {}
+                            Err(e) => app2.notify(e, true),
+                        }
+                    }
+                    ui.add_space(4.0);
+                    ui.label(small(format!(
+                        "If nothing opens: {}",
+                        crate::epic::LOGIN_URL
+                    )));
+                    ui.add_space(14.0);
+                    ui.label(
+                        egui::RichText::new("Sign-in code")
+                            .family(theme::semibold())
+                            .size(15.0)
+                            .color(theme::HEAD),
+                    );
+                    ui.add_space(6.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app2.signin_paste)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(ui.available_width() - 2.0),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(small(
+                        "The whole JSON snippet works too, and a link holding the code.",
+                    ));
+                    ui.add_space(16.0);
+                    if ui
+                        .add_enabled(
+                            !app2.signin_paste.trim().is_empty(),
+                            primary(&with(ic::USER_CIRCLE, "Finish sign in")),
+                        )
+                        .clicked()
+                    {
+                        let paste = app2.signin_paste.clone();
+                        app2.epic_finish_signin(paste, &ctx2);
+                    }
+                });
         },
     );
 }
