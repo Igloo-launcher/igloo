@@ -165,9 +165,7 @@ pub fn game_info(bin: &Path, app_name: &str) -> Result<GameInfo, String> {
         .stdin(Stdio::null())
         .stderr(Stdio::null());
     crate::paths::restore_input_method(&mut cmd);
-    let out = cmd
-        .output()
-        .map_err(|e| format!("Could not run legendary: {e}"))?;
+    let out = timed_output(cmd, 60).map_err(|e| format!("Could not run legendary: {e}"))?;
     if !out.status.success() {
         return Err(format!(
             "legendary could not describe {app_name} (exit {}).",
@@ -244,15 +242,71 @@ pub fn installed() -> Vec<String> {
     out
 }
 
+/// Runs a command with a hard deadline. Legendary has no network timeout of its
+/// own, so a dead Epic endpoint can leave it hanging for minutes; this stops it
+/// and hands back a failure the caller can show instead of spinning forever.
+fn timed_output(mut cmd: Command, secs: u64) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    use std::os::unix::process::ExitStatusExt;
+    use std::time::{Duration, Instant};
+
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+    let mut out_pipe = child.stdout.take();
+    let mut err_pipe = child.stderr.take();
+    // Drain the pipes on their own threads so a chatty child cannot block on a
+    // full pipe while we watch the clock.
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(p) = out_pipe.as_mut() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(p) = err_pipe.as_mut() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            let stdout = out_handle.join().unwrap_or_default();
+            let stderr = err_handle.join().unwrap_or_default();
+            return Ok(std::process::Output { status, stdout, stderr });
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _stdout = out_handle.join().unwrap_or_default();
+            let mut stderr = err_handle.join().unwrap_or_default();
+            if !stderr.is_empty() {
+                stderr.push(b'\n');
+            }
+            stderr.extend_from_slice(
+                b"legendary did not answer in time and was stopped. Try again in a minute.\n",
+            );
+            return Ok(std::process::Output {
+                status: std::process::ExitStatus::from_raw(1),
+                stdout: Vec::new(),
+                stderr,
+            });
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// Lists every game the account can install. `legendary` reads its cached
 /// manifests, so this does not download anything.
 pub fn owned_games(bin: &Path) -> Result<Vec<EpicGame>, String> {
-    let out = Command::new(bin)
-        .args(["list-games", "--json"])
-        .stdin(Stdio::null())
-        .env("NO_COLOR", "1")
-        .output()
-        .map_err(|e| format!("Could not run legendary: {e}"))?;
+    let mut cmd = Command::new(bin);
+    cmd.args(["list-games", "--json"]).env("NO_COLOR", "1");
+    let out = timed_output(cmd, 180).map_err(|e| format!("Could not run legendary: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unknown error");
@@ -316,12 +370,9 @@ pub fn installed_info(bin: &Path) -> Vec<InstalledGame> {
     let mut c = Command::new(bin);
     c.args(["list-installed", "--json"]).env("NO_COLOR", "1");
     crate::paths::restore_input_method(&mut c);
-    let Ok(out) = c
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-    else {
-        return Vec::new();
+    let out = match timed_output(c, 120) {
+        Ok(out) => out,
+        Err(_) => return Vec::new(),
     };
     if !out.status.success() {
         return Vec::new();
@@ -401,10 +452,7 @@ pub fn check_update(bin: &Path, app_name: &str) -> Result<Option<String>, String
     c.args(["list-installed", "--check-updates"])
         .env("NO_COLOR", "1");
     crate::paths::restore_input_method(&mut c);
-    let out = c
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("Could not run legendary: {e}"))?;
+    let out = timed_output(c, 60).map_err(|e| format!("Could not run legendary: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unknown error");

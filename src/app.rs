@@ -1575,7 +1575,8 @@ impl App {
         }
 
         if let Some(rx) = &self.epic_rx {
-            if let Ok(res) = rx.try_recv() {
+            match rx.try_recv() {
+                Ok(res) => {
                 self.epic_fetching = false;
                 self.epic_rx = None;
                 match res {
@@ -1624,11 +1625,21 @@ impl App {
                         self.epic_error = Some(e);
                     }
                 }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    // A worker that died must never wedge the Stores page forever.
+                    self.epic_fetching = false;
+                    self.epic_rx = None;
+                    self.epic_error =
+                        Some("The Epic library read stopped unexpectedly. Try again.".into());
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }
 
         if let Some(rx) = &self.epic_check_rx {
-            if let Ok((app, res)) = rx.try_recv() {
+            match rx.try_recv() {
+                Ok((app, res)) => {
                 self.epic_check_rx = None;
                 self.epic_checking = None;
                 let title = self.epic_title(&app).unwrap_or_else(|| app.clone());
@@ -1647,16 +1658,30 @@ impl App {
                     }
                     Err(e) => self.notify(e, true),
                 }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.epic_check_rx = None;
+                    self.epic_checking = None;
+                    self.notify("The update check stopped unexpectedly. Try again.", true);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }
 
         if let Some(rx) = &self.protondb_rx {
-            if let Ok((appid, res)) = rx.try_recv() {
-                self.protondb_rx = None;
-                self.protondb_pending.remove(&appid);
-                if let Ok(summary) = res {
-                    self.protondb.insert(appid, summary);
+            match rx.try_recv() {
+                Ok((appid, res)) => {
+                    self.protondb_rx = None;
+                    self.protondb_pending.remove(&appid);
+                    if let Ok(summary) = res {
+                        self.protondb.insert(appid, summary);
+                    }
                 }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.protondb_rx = None;
+                    self.protondb_pending.clear();
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }
         if let Some(rx) = &self.epic_info_rx {
