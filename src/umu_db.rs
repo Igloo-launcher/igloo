@@ -31,12 +31,15 @@ fn table() -> &'static HashMap<String, String> {
             // Comma-separated with optional trailing columns; the first four fields
             // are TITLE, STORE, CODENAME, UMU_ID and no title contains a comma.
             let mut parts = record.split(',');
-            let (Some(title), Some(store), _, Some(umu_id)) =
+            let (Some(title), Some(store), Some(codename), Some(umu_id)) =
                 (parts.next(), parts.next(), parts.next(), parts.next())
             else {
                 continue;
             };
             map.insert(key(title, store), umu_id.to_string());
+            if !codename.is_empty() {
+                map.insert(key(codename, store), umu_id.to_string());
+            }
         }
         map
     })
@@ -46,6 +49,13 @@ fn table() -> &'static HashMap<String, String> {
 /// "gog", "amazon", ...), or `None` when the database has no such entry.
 pub fn lookup(title: &str, store: &str) -> Option<String> {
     table().get(&key(title, store)).cloned()
+}
+
+/// The UMU id for a store's internal codename (Epic's `app_name`, e.g. `Sugar`)
+/// plus a store. umu's own API answers these lookups the same way; the table
+/// carries the CODENAME column for it.
+pub fn lookup_codename(codename: &str, store: &str) -> Option<String> {
+    table().get(&key(codename, store)).cloned()
 }
 
 #[cfg(test)]
@@ -73,5 +83,13 @@ mod tests {
     #[test]
     fn gog_titles_resolve_their_umu_ids() {
         assert_eq!(lookup("Age of Wonders", "gog").as_deref(), Some("umu-61500"));
+    }
+
+    #[test]
+    fn epic_codenames_resolve_their_umu_ids() {
+        // Sugar is Rocket League's Epic app_name; Heroic resolves umu ids the
+        // same way (codename + store).
+        assert_eq!(lookup_codename("Sugar", "egs").as_deref(), Some("umu-252950"));
+        assert!(lookup_codename("not-a-codename", "egs").is_none());
     }
 }

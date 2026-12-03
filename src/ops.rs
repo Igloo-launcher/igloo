@@ -263,23 +263,80 @@ pub fn launch_game(
             .map(|id| format!("umu-{id}"))
             .or_else(|| crate::umu_db::lookup(&game.name, store))
             .unwrap_or_else(|| game.id.clone());
-        let (mut c, desc) = runner::command(&Launch {
-            runner: &r,
-            method: settings.method,
-            prefix: &prefix,
-            exe: &game.exe,
-            args: &args,
-            game_id: &umu_gid,
-            store,
-        })?;
-        if let Some(appid) = game.steam_appid {
-            let s = appid.to_string();
-            c.env("SteamAppId", &s).env("SteamGameId", &s);
+        // Epic games launch through legendary (the way Heroic does): legendary
+        // resolves the real executable and sets the Epic authentication
+        // environment the bootstrap exe needs, with umu-run as its Proton
+        // wrapper. A direct umu run of Launcher.exe without that environment
+        // dies silently right after container setup.
+        let epic_app = game
+            .source_key
+            .strip_prefix("epic:")
+            .filter(|_| game.source.eq_ignore_ascii_case("Epic"))
+            .map(str::to_string);
+        if let (crate::runner::Method::Umu | crate::runner::Method::Auto, Some(epic_app), Some(umu_path)) = (
+            settings.method,
+            epic_app,
+            runner::umu_run(),
+        ) {
+            if let Some(bin) = crate::epic::find(&settings.epic_path) {
+                let gameid = crate::umu_db::lookup_codename(&epic_app, store)
+                    .or_else(|| crate::umu_db::lookup(&game.name, store))
+                    .unwrap_or_else(|| "umu-0".to_string());
+                let wrapper = umu_path.display().to_string();
+                let mut c = crate::epic::launch_cmd(&bin, &epic_app, &wrapper);
+                c.env("WINEPREFIX", &prefix)
+                    .env("PROTONPATH", &r.path)
+                    .env("GAMEID", &gameid)
+                    .env("STORE", store);
+                // Tells the steam runtime to mount the game's own directory, so
+                // installs on other drives are reachable inside the container.
+                if let Some(dir) = game.working_dir.as_ref() {
+                    c.env("STEAM_COMPAT_INSTALL_PATH", dir);
+                }
+                jobs::log(
+                    &job,
+                    format!(
+                        "Runner: Epic via legendary (GameID {gameid}, store {store}), Proton through umu-run"
+                    ),
+                );
+                picked_runner = Some(r);
+                c
+            } else {
+                jobs::log(
+                    &job,
+                    "Warning: legendary was not found for this Epic game; running the executable directly.".to_string(),
+                );
+                let (c, desc) = runner::command(&Launch {
+                    runner: &r,
+                    method: settings.method,
+                    prefix: &prefix,
+                    exe: &game.exe,
+                    args: &args,
+                    game_id: &umu_gid,
+                    store,
+                })?;
+                jobs::log(&job, format!("Runner: {desc}"));
+                picked_runner = Some(r);
+                c
+            }
+        } else {
+            let (mut c, desc) = runner::command(&Launch {
+                runner: &r,
+                method: settings.method,
+                prefix: &prefix,
+                exe: &game.exe,
+                args: &args,
+                game_id: &umu_gid,
+                store,
+            })?;
+            if let Some(appid) = game.steam_appid {
+                let s = appid.to_string();
+                c.env("SteamAppId", &s).env("SteamGameId", &s);
+            }
+            jobs::log(&job, format!("Runner: {desc}"));
+            picked_runner = Some(r);
+            c
         }
-        jobs::log(&job, format!("Runner: {desc}"));
-        jobs::log(&job, format!("Prefix: {}", crate::paths::scrub(&prefix.display().to_string())));
-        picked_runner = Some(r);
-        c
     };
     cmd.current_dir(&cwd);
 

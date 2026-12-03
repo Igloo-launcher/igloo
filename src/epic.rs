@@ -970,6 +970,20 @@ pub fn strip_html(text: &str) -> String {
     lines.join("\n")
 }
 
+/// Builds `legendary launch <app>` the way Heroic does for Proton: umu-run is
+/// passed as the wrapper and `--no-wine` tells legendary that the wrapper brings
+/// its own Proton. Legendary resolves the real executable from its metadata and
+/// sets the Epic authentication environment the bootstrap exe needs - a direct
+/// umu run of `Launcher.exe` without it dies silently right after container setup.
+pub fn launch_cmd(bin: &Path, app_name: &str, wrapper: &str) -> Command {
+    let mut c = Command::new(bin);
+    c.args(["launch", app_name, "--no-wine", "--skip-version-check"]);
+    if !wrapper.is_empty() {
+        c.arg("--wrapper").arg(wrapper);
+    }
+    c
+}
+
 /// Live transfer numbers, scraped from legendary's own progress log. It prints these
 /// once a second while a game downloads or updates:
 ///
