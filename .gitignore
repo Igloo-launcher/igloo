@@ -1,0 +1,9 @@
+# Build artifacts
+/target/
+
+# Local dev scratch
+*.log
+*.tmp
+
+# OS noise
+.directory

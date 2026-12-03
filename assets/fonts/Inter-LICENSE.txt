@@ -1,0 +1,5 @@
+Inter: static Regular (400) and SemiBold (600) instances made from the variable font with fontTools.
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+
+License: SIL Open Font License, Version 1.1
+https://openfontlicense.org
