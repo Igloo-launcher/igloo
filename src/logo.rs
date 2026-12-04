@@ -1,9 +1,10 @@
-//! The Igloo mark: the app icon, a pixel-art igloo dome with its block courses and a
-//! doorway cut in the shape of a D-pad, so the mark says "games" without adding a
-//! mascot or a second drawing to the tile.
+//! The Igloo mark: the app icon, a solid igloo dome with a D-pad cut clean out of the
+//! wall, so the mark says "games" without adding a mascot or a second drawing to the
+//! tile. It is drawn as a vector silhouette (one dome, one rounded cross) and rendered
+//! once at high resolution, so the outline stays crisp at every size.
 //!
 //! The drawing ships as one high resolution monochrome mask
-//! (`assets/icons/igloo-mark.png`, white ink on transparent, 512x384) rather than a
+//! (`assets/icons/igloo-mark.png`, white ink on transparent, 660x578) rather than a
 //! bag of polygons: it is the artwork the project actually uses, and every size the
 //! app needs - the 16 px menu icon up to the 256 px installed icon and the bar-sized
 //! texture - is resampled from that master with an area filter, so no size is a
@@ -16,12 +17,12 @@ use std::sync::OnceLock;
 /// White ink on transparent, trimmed to the drawing.
 const INK_PNG: &[u8] = include_bytes!("../assets/icons/igloo-mark.png");
 
-const SRC_W: u32 = 518;
-const SRC_H: u32 = 290;
+const SRC_W: u32 = 660;
+const SRC_H: u32 = 578;
 
-/// How much of the square the mark spans on the tile. The artwork is wide and flat,
-/// so it is pushed close to the tile's edges to keep the igloo looking full size.
-const ICON_FILL: f32 = 0.96;
+/// How much of the square the mark spans on the tile. The dome is nearly square, so
+/// it needs a little air around it or the tile looks cramped.
+const ICON_FILL: f32 = 0.86;
 
 /// The tile is the light field the mark is drawn on, so the icon reads like the
 /// drawing it came from.
@@ -173,7 +174,7 @@ mod tests {
         assert_eq!((solid[0], solid[1], solid[2]), (200, 210, 220));
         let lit = px.chunks(4).filter(|c| c[3] > 128).count();
         let pct = lit * 100 / (size * size) as usize;
-        assert!((20..40).contains(&pct), "the mark covers {pct}% of the square");
+        assert!((45..80).contains(&pct), "the mark covers {pct}% of the square");
     }
 
     #[test]
@@ -189,14 +190,16 @@ mod tests {
     }
 
     #[test]
-    fn dpad_door_is_cut_out_and_a_brick_is_light() {
+    fn dpad_door_is_cut_out_of_the_silhouette() {
         let size = 256u32;
         let px = icon_rgba(size);
-        // The doorway is cut as a D-pad: its centre shows the pale tile, the wall
-        // above it is ink, and the bricks between the courses are light.
-        assert!(at_mark(&px, size, 0.187, 0.845) > 200, "the D-pad centre is a cut-out");
-        assert!(at_mark(&px, size, 0.187, 0.70) < 80, "the wall above the door is ink");
-        assert!(at_mark(&px, size, 0.17, 0.32) > 200, "a brick is light");
+        // The D-pad is a hole through the wall: its centre shows the pale tile, the
+        // dome above it and the wall either side are ink, and the ground under the
+        // cross stays solid so the doorway does not break the base.
+        assert!(at_mark(&px, size, 0.50, 0.688) > 200, "the D-pad centre is a cut-out");
+        assert!(at_mark(&px, size, 0.50, 0.268) < 80, "the dome above it is ink");
+        assert!(at_mark(&px, size, 0.078, 0.857) < 80, "the wall beside it is ink");
+        assert!(at_mark(&px, size, 0.50, 0.946) < 80, "the ground under it is ink");
     }
 
     #[test]
