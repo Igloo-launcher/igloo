@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Igloo
+GenericName=Game Launcher
+Comment=A fast native Linux game launcher with per-game internet isolation and hardware auto-tuning
+Exec=igloo %U
+Icon=igloo
+Terminal=false
+Categories=Game;
+Keywords=game;games;proton;wine;umu;launcher;
+StartupNotify=true
+StartupWMClass=igloo

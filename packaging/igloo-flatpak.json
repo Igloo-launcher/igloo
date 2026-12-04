@@ -1,0 +1,41 @@
+{
+    "id": "gl.igloo.launcher",
+    "runtime": "org.freedesktop.Platform",
+    "runtime-version": "25.08",
+    "sdk": "org.freedesktop.Sdk",
+    "command": "igloo",
+    "finish-args": [
+        "--share=ipc",
+        "--share=network",
+        "--device=dri",
+        "--socket=wayland",
+        "--socket=fallback-x11",
+        "--socket=pulseaudio",
+        "--filesystem=home"
+    ],
+    "modules": [
+        {
+            "name": "igloo",
+            "buildsystem": "simple",
+            "build-commands": [
+                "install -Dm755 igloo /app/bin/igloo",
+                "install -Dm644 igloo.desktop /app/share/applications/gl.igloo.launcher.desktop",
+                "install -Dm644 igloo.png /app/share/icons/hicolor/256x256/apps/gl.igloo.launcher.png"
+            ],
+            "sources": [
+                {
+                    "type": "file",
+                    "path": "../../target/release/igloo"
+                },
+                {
+                    "type": "file",
+                    "path": "igloo.desktop"
+                },
+                {
+                    "type": "file",
+                    "path": "igloo.png"
+                }
+            ]
+        }
+    ]
+}
