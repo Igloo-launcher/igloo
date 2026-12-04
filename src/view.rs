@@ -4644,7 +4644,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                          Nothing is purchased.",
                     )).wrap());
                     ui.add_space(10.0);
-                    ui.label("Download to");
+                    ui.label("Install to");
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut base)
