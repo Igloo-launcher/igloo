@@ -1898,21 +1898,35 @@ impl App {
                 Ok(res) => {
                     self.epic_auth_rx = None;
                     match res {
-                        Ok(()) => match crate::epic::save_current_account() {
-                            Ok(name) => {
-                                self.epic_account = Some(name.clone());
-                                self.epic_games.clear();
-                                self.epic_info.clear();
-                                self.epic_auth_backup = None;
+                        Ok(()) => {
+                            if crate::epic::current_user_json().is_none() {
+                                // The login window was closed without signing in:
+                                // not an error, just put the old login back.
+                                if let Some(text) = self.epic_auth_backup.take() {
+                                    crate::epic::restore_user_json(&text);
+                                }
                                 self.notify(
-                                    format!("Signed in as {name}. Reading the library…"),
+                                    "Sign-in cancelled. Your previous login is untouched.",
                                     false,
                                 );
-                                self.signin_open = false;
-                                self.epic_refresh(ctx);
+                            } else {
+                                match crate::epic::save_current_account() {
+                                    Ok(name) => {
+                                        self.epic_account = Some(name.clone());
+                                        self.epic_games.clear();
+                                        self.epic_info.clear();
+                                        self.epic_auth_backup = None;
+                                        self.notify(
+                                            format!("Signed in as {name}. Reading the library…"),
+                                            false,
+                                        );
+                                        self.signin_open = false;
+                                        self.epic_refresh(ctx);
+                                    }
+                                    Err(e) => self.notify(e, true),
+                                }
                             }
-                            Err(e) => self.notify(e, true),
-                        },
+                        }
                         Err(e) => {
                             // Restore the login that was active before the flow so
                             // a failed sign-in never costs an account.
