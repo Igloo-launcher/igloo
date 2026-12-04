@@ -337,4 +337,25 @@ mod tests {
         assert!(env.iter().any(|(k, v)| k == "PROTON_USE_NTSYNC" && v == "1"));
         assert!(env.iter().any(|(k, _)| k == "PROTON_ENABLE_NVAPI"));
     }
+    #[test]
+    #[ignore]
+    fn dump_recommendations_for_this_machine() {
+        let sys = crate::system::SystemInfo::detect();
+        let s = Settings::default();
+        let p = recommended_perf(&sys, &s);
+        println!(
+            "hardware: {:?} | ntsync={} | gamemode={} | {} Hz",
+            sys.gpus.iter().map(|g| g.name.clone()).collect::<Vec<_>>(),
+            sys.ntsync,
+            sys.has_gamemode,
+            s.effective_hz(&sys)
+        );
+        println!("recommended: ntsync={} esync_fsync={} gamemode={} shader_cache={} nvapi={} radv_gpl={} low_vram_guard={} smart_cap={}",
+            p.ntsync, p.esync_fsync, p.gamemode, p.shader_cache, p.nvapi, p.radv_gpl, p.low_vram_guard, p.smart_fps_cap);
+        let env = build_env(&Game { perf: p, ..Game::default() }, &sys, &s, false, None);
+        for (k, v) in env {
+            println!("  {k}={v}");
+        }
+    }
+
 }
