@@ -33,7 +33,7 @@ Grab a build from the [releases](../../releases) page, then:
 
 ### Requirements
 
-A Linux desktop (X11 or Wayland), 64-bit. Optional tools that unlock more: `bubblewrap` or `firejail` (per-game offline), `mangohud` (FPS counter), `gamemoderun`, Steam + Proton (Windows games), `legendary` for Epic.
+A Linux desktop (X11 or Wayland), 64-bit. Optional tools that unlock more: `bubblewrap` or `firejail` (per-game offline), `mangohud` (FPS counter), `gamemoderun`, Steam + Proton (Windows games), `legendary` for Epic. Cover art fetching shells out to `curl` (as does legendary); without it the launcher still works, covers just fall back to a letter tile.
 
 The binary dlopens the desktop's windowing stack at runtime, so a minimal install (or the AppImage) needs the usual X11 client libraries present: `libx11-6`, `libxcursor1`, `libxrandr2`, `libxi6`, `libxinerama1`, `libxrender1`, `libxkbcommon0`, `libxkbcommon-x11-0`, `libwayland-client0`, `libegl1`, `libgl1`. The `.deb` declares all of these itself, so only AppImage and manual-build users on slim systems ever need to think about them.
 
