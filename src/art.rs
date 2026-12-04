@@ -255,6 +255,42 @@ fn download_and_cache(url: &str, cache_key: &str) -> Result<PathBuf, String> {
 
 /// The wide banner for a game's page, fetched with the same keyless sources as the cover.
 /// `Err` simply means this title has no banner, so the page falls back to its compact header.
+/// Steam's keyless search: the app id whose title folds exactly to the query,
+/// so any game can get Steam's clean, logo-free hero art even when it came from
+/// another store.
+fn steam_search_appid(name: &str) -> Option<u64> {
+    let fold = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .flat_map(|c| c.to_lowercase())
+            .collect::<String>()
+    };
+    let out = std::process::Command::new("curl")
+        .args([
+            "-sSfL",
+            "--max-time",
+            "10",
+            &format!("https://steamcommunity.com/actions/SearchApps/{}", name),
+        ])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    for hit in value.as_array()? {
+        let hit_name = hit.get("name")?.as_str()?;
+        if fold(hit_name) == fold(name) {
+            // Steam reports the appid as a JSON string here.
+            return hit
+                .get("appid")
+                .and_then(|a| a.as_u64().or_else(|| a.as_str()?.parse().ok()));
+        }
+    }
+    None
+}
+
 pub fn fetch_hero(
     name: &str,
     steam_appid: Option<u64>,
@@ -263,23 +299,28 @@ pub fn fetch_hero(
 ) -> Result<PathBuf, String> {
     // Steam's library_hero is the only clean wide banner (no baked-in logo), so
     // its art always fits under the banner's own title overlay. For non-Steam
-    // games, ask the embedded UMU database for the game's Steam app id and use
-    // Steam's hero when the title exists there too (Rocket League and most Epic
-    // titles do). Falls back to the Epic/Heroic cover otherwise.
+    // games, resolve the Steam app id two ways: the embedded UMU database first
+    // (local, instant), then Steam's own search by title. Falls back to the
+    // Epic/Heroic cover otherwise.
     let appid = steam_appid.or_else(|| {
         crate::umu_db::lookup(name, if source_key.starts_with("epic:") { "egs" } else { "none" })
             .and_then(|id| id.strip_prefix("umu-").map(|a| a.parse::<u64>().ok()))
             .flatten()
     });
+    // Only hit the network search when the local lookups had no answer.
+    let appid = match appid {
+        Some(id) => Some(id),
+        None => steam_search_appid(name),
+    };
     let url = appid
         .map(steam_hero_url)
         .or_else(|| heroic_hero_url(name, source_key))
         .ok_or("No banner available for this game.")?;
     let raw = match curl_bytes(&url) {
         Ok(raw) => raw,
-        // The UMU-derived url may 404 for games Steam does not actually host;
+        // A Steam-derived url may 404 for games Steam does not actually host;
         // fall through to the store's own art instead of failing the hero.
-        Err(_) if steam_appid.is_none() && url == steam_hero_url(appid.unwrap_or(0)) => {
+        Err(_) if steam_appid.is_none() => {
             let fallback = heroic_hero_url(name, source_key).ok_or("No banner available for this game.")?;
             curl_bytes(&fallback)?
         }
@@ -402,6 +443,19 @@ fn first_png_url(json: &str) -> Option<String> {
         pos = end;
     }
     None
+}
+
+/// Headless proof: an Epic game with no appid resolves a clean Steam hero.
+#[test]
+#[ignore]
+fn epic_hero_resolves_a_clean_steam_banner_for_brotato_too() -> Result<(), Box<dyn std::error::Error>> {
+    // Brotato is not in the UMU database: the Steam search fallback must find it.
+    let path = fetch_hero("Brotato", None, "epic:brotato", "test-brotato")?;
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let img = crate::png::decode(&bytes).map_err(|e| e.to_string())?;
+    let ratio = img.width as f32 / img.height as f32;
+    assert!(ratio > 2.4, "hero should be a wide Steam banner, got {}x{}", img.width, img.height);
+    Ok(())
 }
 
 /// Headless proof: an Epic game with no appid resolves a clean Steam hero.
