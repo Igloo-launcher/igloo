@@ -8,6 +8,7 @@ use crate::system::SystemInfo;
 use eframe::egui;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -225,6 +226,11 @@ pub struct App {
     /// Frames since the sign-in viewport opened; the one-time size command fires on
     /// frame 2, once the window exists, so dragging is never fought afterwards.
     pub signin_frames: u32,
+    /// The automatic `legendary auth` webview process, when one is running.
+    pub epic_auth_rx: Option<Receiver<Result<(), String>>>,
+    /// The login that was active before the automatic sign-in started; restored
+    /// if the flow fails so no account is ever lost.
+    epic_auth_backup: Option<String>,
     /// ProtonDB ratings for Steam games, keyed by Steam app id.
     pub protondb: HashMap<u64, crate::protondb::Summary>,
     protondb_pending: std::collections::HashSet<u64>,
@@ -323,6 +329,8 @@ impl App {
             signin_paste: String::new(),
             signin_pos: None,
             signin_frames: 0,
+            epic_auth_rx: None,
+            epic_auth_backup: None,
             protondb: HashMap::new(),
             protondb_pending: std::collections::HashSet::new(),
             protondb_rx: None,
@@ -573,6 +581,61 @@ impl App {
         self.signin_pos = Some(egui::pos2(x.max(0.0), y.max(0.0)));
         self.signin_open = true;
         self.signin_frames = 0;
+        self.epic_start_auto_signin(ctx);
+    }
+
+    /// Starts legendary's automatic webview login in the background: it opens its
+    /// own login window, intercepts the exchange code itself and exits when done.
+    /// The paste field in the dialog stays as the fallback for setups where the
+    /// webview cannot run. The previous login is backed up and restored on failure.
+    pub fn epic_start_auto_signin(&mut self, ctx: &egui::Context) {
+        if self.epic_auth_rx.is_some() {
+            return;
+        }
+        let Some(bin) = self
+            .epic_bin
+            .clone()
+            .or_else(|| crate::epic::find(&self.s.epic_path))
+        else {
+            return;
+        };
+        self.epic_auth_backup = crate::epic::current_user_json();
+        if let Err(e) = crate::epic::auth_delete(&bin) {
+            self.notify(format!("Could not clear the current login first: {e}"), true);
+            self.epic_auth_backup = None;
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.epic_auth_rx = Some(rx);
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let mut cmd = crate::epic::auth_webview_cmd(&bin);
+            let out = cmd
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .output();
+            let res = match out {
+                Ok(o) if o.status.success() => Ok(()),
+                Ok(o) => {
+                    let text = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&o.stdout),
+                        String::from_utf8_lossy(&o.stderr)
+                    );
+                    Err(text
+                        .lines()
+                        .rev()
+                        .find(|l| !l.trim().is_empty())
+                        .unwrap_or("legendary auth failed")
+                        .trim()
+                        .to_string())
+                }
+                Err(e) => Err(format!("Could not run legendary auth: {e}")),
+            };
+            let _ = tx.send(res);
+            repaint.request_repaint();
+        });
     }
 
     /// Exchanges the pasted web code for a legendary login, saves it as a named
@@ -1824,6 +1887,44 @@ impl App {
                     self.epic_rx = None;
                     self.epic_error =
                         Some("The Epic library read stopped unexpectedly. Try again.".into());
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+
+        // The automatic legendary webview login finished: adopt the new account.
+        if let Some(rx) = &self.epic_auth_rx {
+            match rx.try_recv() {
+                Ok(res) => {
+                    self.epic_auth_rx = None;
+                    match res {
+                        Ok(()) => match crate::epic::save_current_account() {
+                            Ok(name) => {
+                                self.epic_account = Some(name.clone());
+                                self.epic_games.clear();
+                                self.epic_info.clear();
+                                self.epic_auth_backup = None;
+                                self.notify(
+                                    format!("Signed in as {name}. Reading the library…"),
+                                    false,
+                                );
+                                self.signin_open = false;
+                                self.epic_refresh(ctx);
+                            }
+                            Err(e) => self.notify(e, true),
+                        },
+                        Err(e) => {
+                            // Restore the login that was active before the flow so
+                            // a failed sign-in never costs an account.
+                            if let Some(text) = self.epic_auth_backup.take() {
+                                crate::epic::restore_user_json(&text);
+                            }
+                            self.notify(format!("Automatic sign-in failed: {e}"), true);
+                        }
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.epic_auth_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }

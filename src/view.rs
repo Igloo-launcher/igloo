@@ -113,15 +113,34 @@ fn epic_signin_viewport(app: &mut App, ctx: &egui::Context) {
                 .inner_margin(egui::Margin::same(24))
                 .show(ui, |ui| {
                     ui.set_max_width(ui.available_width());
-                    ui.add(
-                        egui::Label::new(small(
+                    if app2.epic_auth_rx.is_some() {
+                        // The automatic legendary webview login is running: it opens
+                        // its own window and finishes by itself.
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(
+                                egui::RichText::new("Waiting for the login window…")
+                                    .size(15.0)
+                                    .color(theme::HEAD),
+                            );
+                        });
+                        ui.add_space(6.0);
+                        ui.add(egui::Label::new(small(
+                            "Sign in inside the window that just opened (or your default \
+                             browser). Igloo picks the login up automatically when it is \
+                             done. Nothing is bought or downloaded by signing in.",
+                        )).wrap(),
+                        );
+                    } else {
+                        ui.add(egui::Label::new(small(
                             "The sign-in page opens in your browser, like a store's own \
                              website. After logging in, that page shows a JSON snippet; \
                              copy all of it and paste it here. Igloo keeps the login in \
                              legendary's own folder, and nothing is bought or downloaded \
                              by signing in.",
                         )).wrap(),
-                    );
+                        );
+                    }
                     ui.add_space(14.0);
                     if ui
                         .add(secondary(&with(ic::GLOBE, "Open the sign-in page")))

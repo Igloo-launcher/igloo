@@ -998,6 +998,15 @@ pub fn strip_html(text: &str) -> String {
     lines.join("\n")
 }
 
+/// Builds `legendary auth` without `--disable-webview`: with pywebview installed
+/// in legendary's venv this opens its own automatic login window (the user signs
+/// in inside it; legendary intercepts the exchange code itself - no pasting).
+pub fn auth_webview_cmd(bin: &Path) -> Command {
+    let mut c = Command::new(bin);
+    c.arg("auth").env("NO_COLOR", "1").stdin(Stdio::null());
+    c
+}
+
 /// Builds `legendary launch <app>` the way Heroic does for Proton: umu-run is
 /// passed as the wrapper and `--no-wine` tells legendary that the wrapper brings
 /// its own Proton. Legendary resolves the real executable from its metadata and
