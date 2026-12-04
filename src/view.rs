@@ -2933,6 +2933,12 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                 .on_hover_text(hover);
             egui::Popup::menu(&account_resp).show(|ui| {
                 ui.set_min_width(160.0);
+                // The login can change outside the app (the webview flow, the
+                // legendary CLI); sync the cached name from legendary's own file
+                // when the menu opens, so the chip never drifts from reality.
+                if let Some(name) = crate::epic::account() {
+                    app.epic_account = Some(name);
+                }
                 if let Some(name) = app.epic_account.clone() {
                     ui.label(small(format!("Signed in as {name}")));
                     ui.separator();
