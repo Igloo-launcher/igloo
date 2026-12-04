@@ -1,6 +1,6 @@
-//! The Igloo mark: the app icon, an igloo dome with its block seams and a doorway cut
-//! in the shape of a D-pad, so the mark says "games" without adding a mascot or a
-//! second drawing to the tile.
+//! The Igloo mark: the app icon, a pixel-art igloo dome with its block courses and a
+//! doorway cut in the shape of a D-pad, so the mark says "games" without adding a
+//! mascot or a second drawing to the tile.
 //!
 //! The drawing ships as one high resolution monochrome mask
 //! (`assets/icons/igloo-mark.png`, white ink on transparent, 512x384) rather than a
@@ -16,8 +16,12 @@ use std::sync::OnceLock;
 /// White ink on transparent, trimmed to the drawing.
 const INK_PNG: &[u8] = include_bytes!("../assets/icons/igloo-mark.png");
 
-const SRC_W: u32 = 512;
-const SRC_H: u32 = 384;
+const SRC_W: u32 = 518;
+const SRC_H: u32 = 290;
+
+/// How much of the square the mark spans on the tile. The artwork is wide and flat,
+/// so it is pushed close to the tile's edges to keep the igloo looking full size.
+const ICON_FILL: f32 = 0.96;
 
 /// The tile is the light field the mark is drawn on, so the icon reads like the
 /// drawing it came from.
@@ -109,7 +113,7 @@ pub fn mark_rgba(size: u32, ink_colour: Color32) -> Vec<u8> {
 pub fn icon_rgba(size: u32) -> Vec<u8> {
     let s = size as f32;
     let radius = s * 0.22;
-    let place = placement(s, 0.86);
+    let place = placement(s, ICON_FILL);
 
     // 3x3 supersampling keeps the rounded corners smooth at 32 px and below.
     const N: u32 = 3;
@@ -151,7 +155,7 @@ mod tests {
     /// The pixel of an icon at a point given in master-drawing coordinates
     /// (0..1 across the igloo's width and height).
     fn at_mark(px: &[u8], size: u32, fx: f32, fy: f32) -> u8 {
-        let place = placement(size as f32, 0.86);
+        let place = placement(size as f32, ICON_FILL);
         let x = (place.left + fx * place.width) as u32;
         let y = (place.top + fy * place.height) as u32;
         px[((y * size + x) * 4) as usize]
@@ -185,14 +189,14 @@ mod tests {
     }
 
     #[test]
-    fn dpad_door_is_cut_out_and_a_panel_is_light() {
+    fn dpad_door_is_cut_out_and_a_brick_is_light() {
         let size = 256u32;
         let px = icon_rgba(size);
-        // The doorway is cut as a D-pad: its centre shows the pale tile, and the
-        // door frame just outside the cross arms is ink.
-        assert!(at_mark(&px, size, 0.5, 0.88) > 200, "the D-pad centre is a cut-out");
-        assert!(at_mark(&px, size, 0.63, 0.85) < 80, "the door frame is ink");
-        assert!(at_mark(&px, size, 0.428, 0.193) > 200, "a panel is light");
+        // The doorway is cut as a D-pad: its centre shows the pale tile, the wall
+        // above it is ink, and the bricks between the courses are light.
+        assert!(at_mark(&px, size, 0.187, 0.845) > 200, "the D-pad centre is a cut-out");
+        assert!(at_mark(&px, size, 0.187, 0.70) < 80, "the wall above the door is ink");
+        assert!(at_mark(&px, size, 0.17, 0.32) > 200, "a brick is light");
     }
 
     #[test]
