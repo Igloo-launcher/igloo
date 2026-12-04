@@ -284,6 +284,21 @@ pub fn install_game_shortcut(name: &str, id: &str) -> Result<(), String> {
     }
     let dir = applications_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    // Prefer the game's own cached icon (the same one the sidebar uses); fall
+    // back to Igloo's icon when there is none.
+    let slug_id = crate::paths::slug(id);
+    let game_icon = crate::art::icon_cached_path(&id);
+    let icon_name = if game_icon.is_file() {
+        let icon_dir = data_home().join("icons/hicolor/256x256/apps");
+        std::fs::create_dir_all(&icon_dir)
+            .map_err(|e| format!("Could not create {}: {e}", icon_dir.display()))?;
+        let target = icon_dir.join(format!("{APP_ID}-game-{slug_id}.png"));
+        std::fs::copy(&game_icon, &target)
+            .map_err(|e| format!("Could not copy the game icon: {e}"))?;
+        format!("{APP_ID}-game-{slug_id}")
+    } else {
+        APP_ID.to_string()
+    };
     let safe_name = name.replace('\n', " ").replace('\r', " ");
     let entry = format!(
         "[Desktop Entry]\n\
@@ -292,12 +307,13 @@ pub fn install_game_shortcut(name: &str, id: &str) -> Result<(), String> {
          Name={name}\n\
          Comment={DISPLAY_NAME}: {safe_name}\n\
          Exec={exec} --launch {id}\n\
-         Icon={APP_ID}\n\
+         Icon={icon_name}\n\
          Terminal=false\n\
          Categories=Game;\n\
          StartupNotify=false\n\
          StartupWMClass={APP_ID}\n",
         exec = exec.display(),
+        icon_name = icon_name,
         name = safe_name,
         id = crate::paths::slug(id),
     );

@@ -1218,50 +1218,15 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
             theme::BG,
         );
         // Centred over the artwork, the way a store page sets a game's name.
-        let max_w = rect.width() * 0.86;
         // Anti-cheat status for the banner corner, when the project tracks this game.
         let db_status = app.anticheat.as_ref().and_then(|db| db.lookup(&g.name));
-        let size = (rect.height() * 0.15).clamp(32.0, 46.0);
-        let title = fit_text(&p, &g.name, egui::FontId::new(size, theme::semibold()), max_w);
-        let meta = fit_text(&p, &meta_short, egui::FontId::proportional(14.0), max_w);
         // The banner's right corner stacks the compatibility status like a store
         // page: anti-cheat on top, then the internet state and the ProtonDB rating
         // on one row. Everything sits inside the artwork, nothing floats.
-        let mut x = rect.right() - 24.0;
         let row_proton = rect.bottom() - 22.0;
         let row_ac = rect.bottom() - 40.0;
-        if let Some(st) = db_status {
-            let line = format!("Anti-cheat: {}", st.label());
-            let font = egui::FontId::proportional(13.0);
-            let w = p.layout_no_wrap(line.clone(), font.clone(), st.color()).size().x;
-            p.text(
-                egui::pos2(x - w, row_ac),
-                egui::Align2::LEFT_BOTTOM,
-                line,
-                font,
-                st.color(),
-            );
-        }
-        let (wifi, wifi_colour) = if g.offline {
-            (ic::WIFI_SLASH, egui::Color32::from_rgb(190, 96, 96))
-        } else {
-            (ic::WIFI_HIGH, theme::HEAD)
-        };
-        // The per-game internet state leads the row: full wifi when allowed,
-        // slashed wifi when blocked.
-        let wifi_font = egui::FontId::proportional(16.0);
-        let ww = p
-            .layout_no_wrap(wifi.to_string(), wifi_font.clone(), wifi_colour)
-            .size()
-            .x;
-        p.text(
-            egui::pos2(x - ww, row_proton),
-            egui::Align2::LEFT_BOTTOM,
-            wifi,
-            wifi_font,
-            wifi_colour,
-        );
-        x -= ww + 8.0;
+        // Row 1: the ProtonDB rating with its real orbit mark, right-aligned.
+        let mut left_edge = rect.right() - 24.0;
         if !g.native {
             if let Some(sum) = g.steam_appid.and_then(|a| app.protondb.get(&a)).cloned() {
                 let mut line = format!("ProtonDB {}", sum.tier_label());
@@ -1272,19 +1237,17 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                 let colour = sum.tier_color();
                 let w = p.layout_no_wrap(line.clone(), font.clone(), colour).size().x;
                 p.text(
-                    egui::pos2(x - w, row_proton),
+                    egui::pos2(left_edge - w, row_proton),
                     egui::Align2::LEFT_BOTTOM,
                     line,
                     font,
                     colour,
                 );
-                // The real ProtonDB orbit mark, tinted with the tier colour, left of
-                // the words.
                 if let Some(logo) = app.brand_texture(ui.ctx(), "ProtonDB") {
                     let logo_size = logo.size_vec2();
                     let s = (13.0f32 / logo_size.x.max(logo_size.y)).min(1.0);
                     let lrect = egui::Rect::from_center_size(
-                        egui::pos2(x - w - 14.0, row_proton - 6.0),
+                        egui::pos2(left_edge - w - 14.0, row_proton - 6.0),
                         logo_size * s,
                     );
                     p.image(
@@ -1293,23 +1256,45 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                         egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
                         colour,
                     );
+                    left_edge -= w + 22.0;
+                } else {
+                    left_edge -= w + 8.0;
                 }
             }
         }
+        // Row 2: the internet state inline with the anti-cheat status (never
+        // stacked tightly).
+        let (wifi, wifi_colour) = if g.offline {
+            (ic::WIFI_SLASH, egui::Color32::from_rgb(190, 96, 96))
+        } else {
+            (ic::WIFI_HIGH, theme::HEAD)
+        };
+        let wifi_font = egui::FontId::proportional(15.0);
+        let ww = p
+            .layout_no_wrap(wifi.to_string(), wifi_font.clone(), wifi_colour)
+            .size()
+            .x;
         p.text(
-            egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.22),
-            egui::Align2::CENTER_BOTTOM,
-            &title,
-            egui::FontId::new(size, theme::semibold()),
-            theme::HEAD,
+            egui::pos2(left_edge - ww, row_ac),
+            egui::Align2::LEFT_BOTTOM,
+            wifi,
+            wifi_font,
+            wifi_colour,
         );
-        p.text(
-            egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.11),
-            egui::Align2::CENTER_BOTTOM,
-            &meta,
-            egui::FontId::proportional(14.0),
-            theme::MUTED,
-        );
+        if let Some(st) = db_status {
+            let line = format!("Anti-cheat: {}", st.label());
+            let font = egui::FontId::proportional(13.0);
+            let w = p.layout_no_wrap(line.clone(), font.clone(), st.color()).size().x;
+            p.text(
+                egui::pos2(left_edge - ww - 8.0 - w, row_ac),
+                egui::Align2::LEFT_BOTTOM,
+                line,
+                font,
+                st.color(),
+            );
+        }
+        // No title/meta overlay: the artwork already carries the game's own title,
+        // and doubling it looked broken. The corner statuses are the only overlay.
         ui.add_space(8.0);
     } else {
         ui.horizontal(|ui| {
