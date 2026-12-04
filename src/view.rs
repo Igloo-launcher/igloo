@@ -4169,15 +4169,34 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 }),
             );
             ui.add_space(6.0);
-            row(ui, "Downloads folder", "Where Epic games are installed. Empty uses ~/Games/Epic.", |ui| {
-                changed |= ui
-                    .add_sized(
-                        [CTRL_W, 32.0],
-                        egui::TextEdit::singleline(&mut app.s.epic_install_dir)
+            row(ui, "Install folder", "Where Epic games are installed. Empty uses ~/Games/Epic.", |ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(CTRL_W, 32.0),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        if ui
+                            .add_sized([88.0, 32.0], secondary(&with(ic::FOLDER, "Browse…")))
+                            .clicked()
+                        {
+                            if let Some(p) = crate::dialogs::pick(
+                                crate::dialogs::PickKind::Folder,
+                                "Choose the folder Epic games are installed to",
+                                None,
+                                None,
+                            ) {
+                                app.s.epic_install_dir = p.display().to_string();
+                                changed = true;
+                            }
+                        }
+                        changed |= egui::TextEdit::singleline(&mut app.s.epic_install_dir)
                             .hint_text("~/Games/Epic")
-                            .font(egui::TextStyle::Monospace),
-                    )
-                    .changed();
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(CTRL_W - 96.0)
+                            .show(ui)
+                            .response
+                            .changed();
+                    },
+                );
             });
             row(ui, "legendary path", "Only needed when it is not on PATH.", |ui| {
                 // Lay this row out inside exactly CTRL_W from the right, so the button's right
