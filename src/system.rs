@@ -366,7 +366,7 @@ mod tests {
     #[test]
     fn lspci_lines_give_cards() {
         let text = r#"00:02.0 "VGA compatible controller" "Intel Corporation" "Alder Lake-S GT1 [UHD Graphics 730]" -r0c "Gigabyte" "Device d000"
-01:00.0 "VGA compatible controller" "NVIDIA Corporation" "GA104 [GeForce GTX 1660]" -ra1 "Gigabyte" "Device 404c"
+01:00.0 "VGA compatible controller" "NVIDIA Corporation" "TU116 [GeForce GTX 1660]" -ra1 "Gigabyte" "Device 404c"
 03:00.0 "3D controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Navi 31 [Radeon RX 7900 XTX]" "" ""
 00:1f.3 "Audio device" "Intel Corporation" "Device""#;
         let g = parse_lspci(text);

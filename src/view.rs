@@ -25,8 +25,13 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     app.poll(&ctx);
 
-    // F11 flips between the library and the console-style Big Picture view.
+    // F11 is the window's fullscreen switch, the way every desktop app does it, so it
+    // works on any page. Big Picture (the console view) moved to F10 to make room.
     if ui.input(|i| i.key_pressed(egui::Key::F11)) {
+        let full = ui.input(|i| i.viewport().fullscreen.unwrap_or(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::F10)) {
         app.page = if app.page == Page::BigPicture {
             Page::Library
         } else {
@@ -265,7 +270,7 @@ fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                         ui.set_min_width(210.0);
                         if ui
                             .button(with(ic::CONTROLLER, "Big Picture"))
-                            .on_hover_text("Console mode, made for a controller or a couch · F11")
+                            .on_hover_text("Console mode, made for a controller or a couch · F10")
                             .clicked()
                         {
                             app.page = Page::BigPicture;
@@ -301,7 +306,8 @@ fn top_bar(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// Console-style, keyboard-driven grid, in the spirit of a console UI. Arrow keys or
-/// WASD move the focus, Enter or a double-click launches, F11 or Esc returns to the library.
+/// WASD move the focus, Enter or a double-click launches, F10 or Esc returns to the library
+/// (F11 stays the window's fullscreen switch here too).
 fn big_picture(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
 
@@ -318,7 +324,7 @@ fn big_picture(app: &mut App, ui: &mut egui::Ui) {
         ui.label(theme::bold("Big Picture").size(22.0));
         ui.add_space(6.0);
         ui.label(small(
-            "Console mode · arrows or WASD to move · Enter to play · F11 or Esc to exit",
+            "Console mode · arrows or WASD to move · Enter to play · F10 or Esc to exit",
         ));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.add(secondary(&with(ic::X, "Exit"))).clicked() {
@@ -1696,7 +1702,7 @@ fn your_pc_card(app: &App, ui: &mut egui::Ui, sys: &crate::system::SystemInfo) {
         // The VRAM belongs on the Graphics card tile: as a fifth tile it was left
         // alone on a third row, so this card stood taller than Status and left a
         // dead half-row. NVIDIA's marketing name already carries the size
-        // ("GTX 1660 6GB"), so only append the capacity when it does not.
+        // ("RTX 4060 8GB"), so only append the capacity when it does not.
         let gpu_value = match sys.vram_gb() {
             Some(v) => {
                 let n = format!("{v:.0}");
