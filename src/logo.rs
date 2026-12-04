@@ -1,13 +1,7 @@
-//! The Igloo mark: the app icon, a solid igloo standing on its snow base with a play
-//! triangle cut clean through as the doorway. One bold shape, so it still reads at
-//! 16 px, and the doorway says "launch a game" without adding a mascot or a second
-//! drawing to the tile. It is drawn as a vector silhouette (dome, base, one triangle)
-//! in VectorCraft (`vectorcraft-cli run` drives it headless: two paths united, the
-//! triangle subtracted with pathfinder, then a PNG export) and rendered once at
-//! 1024 px, so the outline stays crisp at every size.
+//! The Igloo mark: the app icon, an igloo dome with its block seams and arched door.
 //!
 //! The drawing ships as one high resolution monochrome mask
-//! (`assets/icons/igloo-mark.png`, white ink on transparent, 730x380) rather than a
+//! (`assets/icons/igloo-mark.png`, white ink on transparent, 512x384) rather than a
 //! bag of polygons: it is the artwork the project actually uses, and every size the
 //! app needs - the 16 px menu icon up to the 256 px installed icon and the bar-sized
 //! texture - is resampled from that master with an area filter, so no size is a
@@ -20,12 +14,8 @@ use std::sync::OnceLock;
 /// White ink on transparent, trimmed to the drawing.
 const INK_PNG: &[u8] = include_bytes!("../assets/icons/igloo-mark.png");
 
-const SRC_W: u32 = 730;
-const SRC_H: u32 = 380;
-
-/// How much of the square the mark spans on the tile. The drawing is wide and low, so
-/// it can run close to the tile edges without looking cramped.
-const ICON_FILL: f32 = 0.94;
+const SRC_W: u32 = 512;
+const SRC_H: u32 = 384;
 
 /// The tile is the light field the mark is drawn on, so the icon reads like the
 /// drawing it came from.
@@ -117,7 +107,7 @@ pub fn mark_rgba(size: u32, ink_colour: Color32) -> Vec<u8> {
 pub fn icon_rgba(size: u32) -> Vec<u8> {
     let s = size as f32;
     let radius = s * 0.22;
-    let place = placement(s, ICON_FILL);
+    let place = placement(s, 0.86);
 
     // 3x3 supersampling keeps the rounded corners smooth at 32 px and below.
     const N: u32 = 3;
@@ -159,7 +149,7 @@ mod tests {
     /// The pixel of an icon at a point given in master-drawing coordinates
     /// (0..1 across the igloo's width and height).
     fn at_mark(px: &[u8], size: u32, fx: f32, fy: f32) -> u8 {
-        let place = placement(size as f32, ICON_FILL);
+        let place = placement(size as f32, 0.86);
         let x = (place.left + fx * place.width) as u32;
         let y = (place.top + fy * place.height) as u32;
         px[((y * size + x) * 4) as usize]
@@ -177,7 +167,7 @@ mod tests {
         assert_eq!((solid[0], solid[1], solid[2]), (200, 210, 220));
         let lit = px.chunks(4).filter(|c| c[3] > 128).count();
         let pct = lit * 100 / (size * size) as usize;
-        assert!((26..42).contains(&pct), "the mark covers {pct}% of the square");
+        assert!((20..40).contains(&pct), "the mark covers {pct}% of the square");
     }
 
     #[test]
@@ -193,16 +183,13 @@ mod tests {
     }
 
     #[test]
-    fn play_door_is_cut_out_of_the_igloo() {
+    fn door_is_ink_and_a_panel_is_not() {
         let size = 256u32;
         let px = icon_rgba(size);
-        // The triangle is a hole through the dome: its centre shows the pale tile,
-        // while the dome above, the wall beside it and the base under it stay ink.
-        assert!(at_mark(&px, size, 0.50, 0.62) > 200, "the play triangle is a cut-out");
-        assert!(at_mark(&px, size, 0.50, 0.15) < 80, "the dome above it is ink");
-        assert!(at_mark(&px, size, 0.25, 0.30) < 80, "the dome beside it is ink");
-        assert!(at_mark(&px, size, 0.06, 0.90) < 80, "the snow base is ink");
-        assert!(at_mark(&px, size, 0.50, 0.97) < 80, "the base under the door is ink");
+        // The door sits centred at the bottom of the drawing; the panels above it
+        // are the light field.
+        assert!(at_mark(&px, size, 0.5, 0.88) < 80, "the door is dark");
+        assert!(at_mark(&px, size, 0.428, 0.193) > 200, "a panel is light");
     }
 
     #[test]
