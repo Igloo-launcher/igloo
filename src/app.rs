@@ -604,9 +604,9 @@ impl App {
 
     /// The Igloo mark as a texture, rasterised once at 96 px and scaled down.
     ///
-    /// The bare mark reads badly at bar size: its open face pocket collapses into a bite
-    /// and the silhouette shatters. The rounded tile icon (the same one the dock and the
-    /// menu use) keeps its shape, so the bar draws the icon too, as one cached texture.
+    /// The bar draws the rounded tile icon (the same one the dock and the menu use),
+    /// resampled from the 512 px master, so it stays crisp instead of being scaled up
+    /// from a smaller bitmap.
     pub fn logo_texture(&mut self, ctx: &egui::Context) -> egui::TextureHandle {
         if let Some(tex) = &self.logo_tex {
             return tex.clone();
