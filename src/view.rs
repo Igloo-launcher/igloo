@@ -1218,8 +1218,12 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
             theme::BG,
         );
         // Centred over the artwork, the way a store page sets a game's name.
+        let max_w = rect.width() * 0.86;
         // Anti-cheat status for the banner corner, when the project tracks this game.
         let db_status = app.anticheat.as_ref().and_then(|db| db.lookup(&g.name));
+        let size = (rect.height() * 0.15).clamp(32.0, 46.0);
+        let title = fit_text(&p, &g.name, egui::FontId::new(size, theme::semibold()), max_w);
+        let meta = fit_text(&p, &meta_short, egui::FontId::proportional(14.0), max_w);
         // The banner's right corner stacks the compatibility status like a store
         // page: anti-cheat on top, then the internet state and the ProtonDB rating
         // on one row. Everything sits inside the artwork, nothing floats.
@@ -1293,8 +1297,20 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                 st.color(),
             );
         }
-        // No title/meta overlay: the artwork already carries the game's own title,
-        // and doubling it looked broken. The corner statuses are the only overlay.
+        p.text(
+            egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.22),
+            egui::Align2::CENTER_BOTTOM,
+            &title,
+            egui::FontId::new(size, theme::semibold()),
+            theme::HEAD,
+        );
+        p.text(
+            egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.11),
+            egui::Align2::CENTER_BOTTOM,
+            &meta,
+            egui::FontId::proportional(14.0),
+            theme::MUTED,
+        );
         ui.add_space(8.0);
     } else {
         ui.horizontal(|ui| {
