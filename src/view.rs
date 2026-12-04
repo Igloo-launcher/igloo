@@ -58,9 +58,13 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 .inner_margin(Margin::symmetric(PAD_X, PAD_Y)),
         )
         .show(ui, |ui| {
-            if let Some((msg, err, _)) = app.notice.clone() {
-                notice_banner(app, ui, &msg, err);
-                ui.add_space(10.0);
+            if let Some((msg, err, _, page)) = app.notice.clone() {
+                // A notice belongs to the section whose button raised it; it must
+                // not follow the user into other pages.
+                if page == app.page {
+                    notice_banner(app, ui, &msg, err);
+                    ui.add_space(10.0);
+                }
             }
             match app.page {
                 Page::Library => library_detail(app, ui),
@@ -1192,27 +1196,31 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
         let title = fit_text(&p, &g.name, egui::FontId::new(size, theme::semibold()), max_w);
         let meta = fit_text(&p, &meta_short, egui::FontId::proportional(14.0), max_w);
         // ProtonDB rating sits in the corner of the banner, like a store's review score.
-        // The medal is painted next to the words so the tier reads at a glance.
-        if let Some(sum) = g.steam_appid.and_then(|a| app.protondb.get(&a)).cloned() {
-            let mut line = format!("ProtonDB {}", sum.tier_label());
-            if sum.total > 0 {
-                line.push_str(&format!("  ·  {} reports", sum.total));
+        // The medal is painted next to the words so the tier reads at a glance. Only
+        // for games that actually run through Proton/Wine: a native Linux game has no
+        // Proton rating that matters.
+        if !g.native {
+            if let Some(sum) = g.steam_appid.and_then(|a| app.protondb.get(&a)).cloned() {
+                let mut line = format!("ProtonDB {}", sum.tier_label());
+                if sum.total > 0 {
+                    line.push_str(&format!("  ·  {} reports", sum.total));
+                }
+                let font = egui::FontId::proportional(13.0);
+                let colour = sum.tier_color();
+                let w = p.layout_no_wrap(line.clone(), font.clone(), colour).size().x;
+                let baseline = rect.bottom() - 20.0;
+                let left = rect.right() - 24.0 - w;
+                let medal = egui::pos2(left - 11.0, baseline - 5.0);
+                p.circle_filled(medal, 5.5, colour);
+                p.circle_filled(medal, 2.2, theme::BG);
+                p.text(
+                    egui::pos2(left, baseline),
+                    egui::Align2::LEFT_BOTTOM,
+                    line,
+                    font,
+                    colour,
+                );
             }
-            let font = egui::FontId::proportional(13.0);
-            let colour = sum.tier_color();
-            let w = p.layout_no_wrap(line.clone(), font.clone(), colour).size().x;
-            let baseline = rect.bottom() - 20.0;
-            let left = rect.right() - 24.0 - w;
-            let medal = egui::pos2(left - 11.0, baseline - 5.0);
-            p.circle_filled(medal, 5.5, colour);
-            p.circle_filled(medal, 2.2, theme::BG);
-            p.text(
-                egui::pos2(left, baseline),
-                egui::Align2::LEFT_BOTTOM,
-                line,
-                font,
-                colour,
-            );
         }
         p.text(
             egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.22),

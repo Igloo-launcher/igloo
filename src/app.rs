@@ -131,7 +131,8 @@ pub struct App {
     pub selected: Option<String>,
     pub bp_focus: usize,
     pub modal: Option<Modal>,
-    pub notice: Option<(String, bool, Instant)>,
+    /// The banner message plus the page it was raised on: it only shows there.
+    pub notice: Option<(String, bool, Instant, Page)>,
 
     pub system: Option<SystemInfo>,
     pub runners: Vec<Runner>,
@@ -729,7 +730,7 @@ impl App {
     }
 
     pub fn notify(&mut self, msg: impl Into<String>, error: bool) {
-        self.notice = Some((msg.into(), error, Instant::now()));
+        self.notice = Some((msg.into(), error, Instant::now(), self.page));
     }
 
     pub fn selected_game(&self) -> Option<&Game> {
@@ -2152,7 +2153,7 @@ impl App {
             }
         }
 
-        if let Some((_, _, at)) = &self.notice {
+        if let Some((_, _, at, _)) = &self.notice {
             if at.elapsed() > Duration::from_secs(7) {
                 self.notice = None;
             } else {
