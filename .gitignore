@@ -12,3 +12,6 @@
 # Local dev notes, not part of the public repo
 /CLAUDE.md
 /talk.md
+
+# Staged release binary for the Flatpak build
+/packaging/igloo-bin
