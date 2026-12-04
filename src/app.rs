@@ -180,6 +180,9 @@ pub struct App {
     pub steamworks: HashMap<String, bool>,
     /// Small square icons for the library rows (opt-in).
     pub icons: HashMap<String, ArtState>,
+    /// Steam's transparent title logos, drawn over the hero banner so the page
+    /// looks like a store page (the game's own wordmark, not our text).
+    pub logos: HashMap<String, ArtState>,
     /// The small penguin mark for Linux builds, uploaded once and drawn as an image.
     art_tx: Sender<ArtMsg>,
     art_rx: Receiver<ArtMsg>,
@@ -191,6 +194,8 @@ pub struct App {
     hero_rx: Receiver<ArtMsg>,
     icon_tx: Sender<ArtMsg>,
     icon_rx: Receiver<ArtMsg>,
+    logo_tx: Sender<ArtMsg>,
+    logo_rx: Receiver<ArtMsg>,
 
     pub epic_games: Vec<crate::epic::EpicGame>,
     /// What `legendary` reports as installed on this disk (size, version, exe).
@@ -271,6 +276,7 @@ impl App {
         let (art_tx, art_rx) = mpsc::channel();
         let (hero_tx, hero_rx) = mpsc::channel();
         let (icon_tx, icon_rx) = mpsc::channel();
+        let (logo_tx, logo_rx) = mpsc::channel();
         let epic_path = s.epic_path.clone();
         let mut app = Self {
             s,
@@ -313,6 +319,7 @@ impl App {
             hero: HashMap::new(),
             steamworks: HashMap::new(),
             icons: HashMap::new(),
+            logos: HashMap::new(),
             art_tx,
             art_rx,
             art_inflight: 0,
@@ -321,6 +328,8 @@ impl App {
             hero_rx,
             icon_tx,
             icon_rx,
+            logo_tx,
+            logo_rx,
             epic_games: Vec::new(),
             epic_account: crate::epic::account(),
             epic_bin: crate::epic::find(&epic_path),
@@ -527,10 +536,44 @@ impl App {
         });
     }
 
+    /// Lazily loads Steam's transparent title-logo PNG for a game so the banner can
+    /// draw the wordmark at bottom-left instead of painting our own centered text on
+    /// top of the art. Reuses the same keyless appid chain as `ensure_hero`; a miss
+    /// leaves the game to fall back to the compact text overlay.
+    pub fn ensure_logo(&mut self, id: &str, ctx: &egui::Context) {
+        if !self.s.fetch_art || self.logos.contains_key(id) {
+            return;
+        }
+        let Some(game) = self.lib.get(id) else {
+            return;
+        };
+        let name = game.name.clone();
+        let steam_appid = game.steam_appid;
+        let source_key = game.source_key.clone();
+        let key = id.to_string();
+        self.logos.insert(key.clone(), ArtState::Loading);
+        let tx = self.logo_tx.clone();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let path = match crate::art::cached_logo(&key) {
+                    Some(p) => p,
+                    None => crate::art::fetch_logo(&name, steam_appid, &source_key, &key)?,
+                };
+                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                let img = crate::png::decode(&bytes)?;
+                Ok::<(usize, usize, Vec<u8>), String>((img.width as usize, img.height as usize, img.rgba))
+            })();
+            let _ = tx.send((key, result));
+            repaint.request_repaint();
+        });
+    }
+
     pub fn clear_art(&mut self) {
         self.art.clear();
         self.hero.clear();
         self.icons.clear();
+        self.logos.clear();
         self.art_queue.clear();
     }
 
@@ -2208,6 +2251,20 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
                 }
                 Err(_) => {
                     self.icons.insert(id, ArtState::Missing);
+                }
+            }
+        }
+
+        while let Ok((id, res)) = self.logo_rx.try_recv() {
+            match res {
+                Ok((w, h, rgba)) => {
+                    let color = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                    let tex =
+                        ctx.load_texture(format!("logo:{id}"), color, egui::TextureOptions::LINEAR);
+                    self.logos.insert(id, ArtState::Ready(tex));
+                }
+                Err(_) => {
+                    self.logos.insert(id, ArtState::Missing);
                 }
             }
         }

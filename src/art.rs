@@ -56,6 +56,18 @@ pub fn cached_icon(key: &str) -> Option<PathBuf> {
     (std::fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false)).then_some(p)
 }
 
+/// Steam's transparent title logo for the game. This is the artwork the Steam
+/// library overlays on its own hero banner, so drawing it instead of our text
+/// title is what makes the banner look like a proper store page.
+pub fn logo_cached_path(key: &str) -> PathBuf {
+    art_dir().join(format!("logo-{}.png", crate::paths::slug(key)))
+}
+
+pub fn cached_logo(key: &str) -> Option<PathBuf> {
+    let p = logo_cached_path(key);
+    (std::fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false)).then_some(p)
+}
+
 /// Steam's wide library banner: the artwork across the top of a store page.
 pub fn steam_hero_url(appid: u64) -> String {
     format!("https://cdn.akamai.steamstatic.com/steam/apps/{appid}/library_hero.jpg")
@@ -64,6 +76,12 @@ pub fn steam_hero_url(appid: u64) -> String {
 /// Steam's portrait library cover. Served without a key for every public app id.
 pub fn steam_cover_url(appid: u64) -> String {
     format!("https://cdn.akamai.steamstatic.com/steam/apps/{appid}/library_600x900_2x.jpg")
+}
+
+/// Steam's transparent title logo (the game's "wordmark"): the PNG the Steam
+/// library sits on top of the hero banner. Served keyless for every public app id.
+pub fn steam_logo_url(appid: u64) -> String {
+    format!("https://cdn.akamai.steamstatic.com/steam/apps/{appid}/logo.png")
 }
 
 /// Looks an installed game's artwork up in Heroic's on-disk store cache. `source_key` is one of
@@ -330,6 +348,36 @@ pub fn fetch_hero(
     crate::png::decode(&png).map_err(|e| format!("Downloaded banner is not usable: {e}"))?;
     let path = hero_cached_path(cache_key);
     crate::paths::write_atomic(&path, &png).map_err(|e| format!("Could not cache the banner: {e}"))?;
+    Ok(path)
+}
+
+/// Steam's transparent title logo for the banner. Same appid resolution chain
+/// as the hero so Epic and Heroic games get it too when Steam has the title.
+/// Returns `Err` for games Steam does not host; callers fall back to text.
+pub fn fetch_logo(
+    name: &str,
+    steam_appid: Option<u64>,
+    source_key: &str,
+    cache_key: &str,
+) -> Result<PathBuf, String> {
+    let appid = steam_appid.or_else(|| {
+        crate::umu_db::lookup(name, if source_key.starts_with("epic:") { "egs" } else { "none" })
+            .and_then(|id| id.strip_prefix("umu-").map(|a| a.parse::<u64>().ok()))
+            .flatten()
+    });
+    let appid = match appid {
+        Some(id) => Some(id),
+        None => steam_search_appid(name),
+    };
+    let appid = appid.ok_or("No Steam entry for this title; the banner will show its text.")?;
+    let raw = curl_bytes(&steam_logo_url(appid))?;
+    // Steam serves logos as PNG; the passthrough branch in to_png_w keeps them exact.
+    if !raw.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("Steam did not serve a PNG logo for this title.".into());
+    }
+    crate::png::decode(&raw).map_err(|e| format!("Downloaded logo is not usable: {e}"))?;
+    let path = logo_cached_path(cache_key);
+    crate::paths::write_atomic(&path, &raw).map_err(|e| format!("Could not cache the logo: {e}"))?;
     Ok(path)
 }
 

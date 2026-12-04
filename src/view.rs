@@ -830,7 +830,7 @@ fn sidebar_row(app: &mut App, ui: &mut egui::Ui, g: &Game) {
     } else {
         theme::MUTED
     };
-    let mut text_left = if app.s.fetch_icons { 41.0 } else { 36.0 };
+    let mut text_left = if app.s.fetch_icons { 50.0 } else { 36.0 };
     // Opt-in: a real square icon instead of the generic controller/monitor glyph.
     if app.s.fetch_icons {
         app.ensure_icon(&g.id, ui.ctx());
@@ -851,11 +851,11 @@ fn sidebar_row(app: &mut App, ui: &mut egui::Ui, g: &Game) {
                         Color32::from_white_alpha(210)
                     },
                 ));
-                text_left = 41.0;
+                text_left = 50.0;
             }
             Some(crate::app::ArtState::Loading) => {
                 painter.rect_filled(irect, egui::CornerRadius::same(5), theme::WELL);
-                text_left = 41.0;
+                text_left = 50.0;
             }
             _ => {
                 painter.text(
@@ -1135,6 +1135,7 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
     // arrives (or for games with none), the compact header keeps the page usable.
     app.ensure_art(&g.id, ui.ctx());
     app.ensure_hero(&g.id, ui.ctx());
+    app.ensure_logo(&g.id, ui.ctx());
     app.ensure_anticheat(ui.ctx());
     if let Some(appid) = g.steam_appid {
         app.ensure_protondb(appid, ui.ctx());
@@ -1297,20 +1298,49 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                 st.color(),
             );
         }
-        p.text(
-            egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.22),
-            egui::Align2::CENTER_BOTTOM,
-            &title,
-            egui::FontId::new(size, theme::semibold()),
-            theme::HEAD,
-        );
-        p.text(
-            egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.11),
-            egui::Align2::CENTER_BOTTOM,
-            &meta,
-            egui::FontId::proportional(14.0),
-            theme::MUTED,
-        );
+        // Draw Steam's transparent title logo at bottom-left when we have one; it
+        // is the same wordmark Steam uses to overlay its library hero, so it never
+        // collides with the game's own central character art. Without a logo, fall
+        // back to left-aligned text (still never centered over the character).
+        let logo_ready = match app.logos.get(&g.id) {
+            Some(crate::app::ArtState::Ready(tex)) => Some(tex.clone()),
+            _ => None,
+        };
+        let pad_x = 24.0;
+        let pad_y = 20.0;
+        if let Some(tex) = logo_ready {
+            let src = tex.size_vec2();
+            let max_w = rect.width() * 0.42;
+            let max_h = rect.height() * 0.48;
+            let scale = (max_w / src.x).min(max_h / src.y).min(1.0);
+            let draw = egui::vec2(src.x * scale, src.y * scale);
+            let topleft = egui::pos2(rect.left() + pad_x, rect.bottom() - pad_y - draw.y);
+            let logo_rect = egui::Rect::from_min_size(topleft, draw);
+            let sized = egui::load::SizedTexture::new(tex.id(), draw);
+            egui::Image::new(sized).paint_at(ui, logo_rect);
+            p.text(
+                egui::pos2(rect.left() + pad_x, rect.bottom() - pad_y + 2.0),
+                egui::Align2::LEFT_TOP,
+                &meta,
+                egui::FontId::proportional(13.0),
+                theme::MUTED,
+            );
+        } else {
+            p.text(
+                egui::pos2(rect.left() + pad_x, rect.bottom() - pad_y - 22.0),
+                egui::Align2::LEFT_BOTTOM,
+                &title,
+                egui::FontId::new(size, theme::semibold()),
+                theme::HEAD,
+            );
+            p.text(
+                egui::pos2(rect.left() + pad_x, rect.bottom() - pad_y),
+                egui::Align2::LEFT_BOTTOM,
+                &meta,
+                egui::FontId::proportional(14.0),
+                theme::MUTED,
+            );
+        }
         ui.add_space(8.0);
     } else {
         ui.horizontal(|ui| {
