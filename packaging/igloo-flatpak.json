@@ -7,11 +7,12 @@
     "finish-args": [
         "--share=ipc",
         "--share=network",
-        "--device=dri",
+        "--device=all",
         "--socket=wayland",
         "--socket=fallback-x11",
         "--socket=pulseaudio",
-        "--filesystem=home"
+        "--filesystem=host",
+        "--talk-name=com.feralinteractive.GameMode"
     ],
     "modules": [
         {

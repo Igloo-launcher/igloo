@@ -216,8 +216,103 @@ fn cpu_name() -> Option<String> {
 }
 
 pub fn detect_refresh_hz() -> Option<u32> {
-    let text = output("xrandr", &["--current"])?;
-    parse_xrandr_hz(&text)
+    if let Some(text) = output("xrandr", &["--current"]) {
+        if let Some(hz) = parse_xrandr_hz(&text) {
+            return Some(hz);
+        }
+    }
+    // xrandr is not everywhere (Flatpak runtimes, minimal installs); the kernel
+    // publishes every connected display's EDID under /sys, whose preferred
+    // detailed timing carries the real refresh rate.
+    edid_refresh_hz()
+}
+
+/// Highest refresh rate advertised by any connected display's EDID.
+pub fn edid_refresh_hz() -> Option<u32> {
+    let dir = std::fs::read_dir("/sys/class/drm").ok()?;
+    let mut best = None;
+    for entry in dir.flatten() {
+        let path = entry.path();
+        let connected = std::fs::read_to_string(path.join("status"))
+            .map(|s| s.trim() == "connected")
+            .unwrap_or(false);
+        if !connected {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(path.join("edid")) {
+            if let Some(hz) = parse_edid_hz(&bytes) {
+                best = best.max(Some(hz));
+            }
+        }
+    }
+    best
+}
+
+/// Refresh rate from an EDID's detailed timing descriptors: the 18-byte blocks
+/// at offsets 54/72/90/108 of the base block, plus the detailed timings inside
+/// CTA-861 extension blocks (where the >60 Hz HDMI modes live). Pixel clock in
+/// 10 kHz units over the total horizontal x vertical scan size.
+pub fn parse_edid_hz(edid: &[u8]) -> Option<u32> {
+    let mut best = parse_edid_base_hz(edid);
+    if edid.len() >= 127 {
+        let blocks = edid[126] as usize;
+        if blocks > 0 && edid.len() >= 128 {
+            for block in 0..blocks {
+                let base = 128 + block * 128;
+                if base + 128 > edid.len() {
+                    break;
+                }
+                let blk = &edid[base..base + 128];
+                // Tag 0x02 is the CTA-861 extension; byte 2 points at where its
+                // trailing detailed timing descriptors start.
+                if blk[0] != 0x02 || blk[2] < 4 {
+                    continue;
+                }
+                let mut at = base + blk[2] as usize;
+                while at + 18 <= base + 128 {
+                    if let Some(hz) = parse_edid_dtd(&edid[at..at + 18]) {
+                        best = best.max(Some(hz));
+                    }
+                    at += 18;
+                }
+            }
+        }
+    }
+    best
+}
+
+fn parse_edid_base_hz(edid: &[u8]) -> Option<u32> {
+    let mut best = None;
+    for base in [54usize, 72, 90, 108] {
+        if base + 18 > edid.len() {
+            break;
+        }
+        if let Some(hz) = parse_edid_dtd(&edid[base..base + 18]) {
+            best = best.max(Some(hz));
+        }
+    }
+    best
+}
+
+/// One 18-byte detailed timing descriptor.
+fn parse_edid_dtd(d: &[u8]) -> Option<u32> {
+    // A descriptor that is all zero is unused; clock 0 marks the text
+    // descriptors (name/range limits), which carry no refresh.
+    if d.len() < 18 || d.iter().all(|&b| b == 0) || (d[0] == 0 && d[1] == 0) {
+        return None;
+    }
+    let hactive = ((u32::from(d[4] >> 4)) << 8) | u32::from(d[2]);
+    let hblank = ((u32::from(d[4] & 0x0f)) << 8) | u32::from(d[3]);
+    let vactive = ((u32::from(d[7] >> 4)) << 8) | u32::from(d[5]);
+    let vblank = ((u32::from(d[7] & 0x0f)) << 8) | u32::from(d[6]);
+    let htot = hactive + hblank;
+    let vtot = vactive + vblank;
+    if htot == 0 || vtot == 0 {
+        return None;
+    }
+    let clock_khz = (u32::from(d[0]) | (u32::from(d[1]) << 8)) * 10;
+    let hz = (clock_khz as f64 * 1000.0 / (htot * vtot) as f64).round() as u32;
+    (24..=500).contains(&hz).then_some(hz)
 }
 
 pub fn parse_xrandr_hz(text: &str) -> Option<u32> {
@@ -300,5 +395,52 @@ mod tests {
     fn xrandr_hz_parses_active_mode() {
         let sample = "Screen 0: minimum 8 x 8, current 1920 x 1080\nDP-1 connected primary 1920x1080+0+0\n   1920x1080    144.00*+  60.00\n";
         assert_eq!(parse_xrandr_hz(sample), Some(144));
+    }
+
+    /// An 18-byte detailed timing descriptor for 1920x1080 at `hz` (60 → 148.5
+    /// MHz pixel clock, 120 → 297 MHz; both with the 2200x1125 HDMI totals).
+    fn dtd_1080p(hz: u32) -> [u8; 18] {
+        let clock = match hz {
+            60 => 14850u32,
+            120 => 29700,
+            _ => panic!("test clock missing for {hz}"),
+        };
+        [
+            (clock & 0xff) as u8,
+            (clock >> 8) as u8,
+            0x80, 0x18, 0x71, // hactive 1920, hblank 280
+            0x38, 0x2d, 0x40, // vactive 1080, vblank 45
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]
+    }
+
+    #[test]
+    fn edid_base_block_preferred_timing() {
+        let mut edid = vec![0u8; 128];
+        edid[54..72].copy_from_slice(&dtd_1080p(60));
+        assert_eq!(parse_edid_hz(&edid), Some(60));
+    }
+
+    #[test]
+    fn edid_cta_extension_carries_120hz() {
+        // Base block with only the 60 Hz preferred timing, then one CTA-861
+        // extension whose trailing detailed timings add 75/100/120.
+        let mut edid = vec![0u8; 256];
+        edid[54..72].copy_from_slice(&dtd_1080p(60));
+        edid[126] = 1;
+        edid[128] = 0x02; // CTA extension tag
+        edid[130] = (128 - 36) as u8; // two 18-byte descriptors at the block end
+        edid[128 + 92..128 + 110].copy_from_slice(&dtd_1080p(120));
+        edid[128 + 110..128 + 128].copy_from_slice(&dtd_1080p(60));
+        assert_eq!(parse_edid_hz(&edid), Some(120));
+    }
+
+    #[test]
+    fn edid_text_descriptors_are_not_modes() {
+        // An all-zero descriptor and a clock-0 name descriptor carry no refresh.
+        let mut edid = vec![0u8; 128];
+        edid[54..72].copy_from_slice(&[0u8; 18]);
+        edid[72..90].copy_from_slice(&[0, 0, 0x41, 0x2f, 0x2f, 0x2f, 0x2f, 0x2f, 0x01, 0x23, 0x0a, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20]);
+        assert_eq!(parse_edid_hz(&edid), None);
     }
 }

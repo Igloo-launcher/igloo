@@ -24,6 +24,9 @@ Keywords=game;games;proton;wine;umu;launcher;
 StartupNotify=true
 StartupWMClass=igloo
 DESK
+# The binary dlopens the X11/Wayland/GL stack at runtime (winit/x11-dl), so a
+# minimal Debian/Ubuntu needs these declared or igloo installs but cannot open
+# a window. Mirrors the libs probed by x11-dl/wgpu (verified with `strings`).
 cat > "$root/DEBIAN/control" <<CTRL
 Package: igloo
 Version: $ver
@@ -31,7 +34,7 @@ Section: games
 Priority: optional
 Architecture: amd64
 Maintainer: Igloo Launcher <364635034+Igloo-launcher@users.noreply.github.com>
-Depends: libc6 (>= 2.35)
+Depends: libc6 (>= 2.35), libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxinerama1, libxrender1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libegl1, libgl1
 Description: Igloo, a fast, bloat-free native Linux game launcher
  Hardware-aware tuning, per-game internet isolation, Epic Games support
  through legendary, Proton/Wine via umu-run, lsfg-vk frame generation and
