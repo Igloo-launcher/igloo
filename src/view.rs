@@ -1036,10 +1036,6 @@ fn sidebar_row(app: &mut App, ui: &mut egui::Ui, g: &Game) {
                 ui.close();
             }
         }
-        if ui.button(with(ic::LIGHTNING, "Auto-tune for this PC")).clicked() {
-            app.apply_recommended_to(&g.id);
-            ui.close();
-        }
         ui.separator();
         if ui.button(with(ic::TRASH, "Remove from library…")).clicked() {
             app.modal = Some(Modal::Remove(g.id.clone()));
@@ -1722,40 +1718,14 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
 
     card(ui, |ui| {
         readable_body(ui);
-        ui.horizontal(|ui| {
-            // Reserve exactly the "Apply recommended" button's width plus padding,
-            // so the description cannot run underneath it.
-            let btn_w = ui
-                .painter()
-                .layout_no_wrap(
-                    with(ic::LIGHTNING, "Apply recommended"),
-                    egui::FontId::proportional(15.5),
-                    theme::TEXT,
-                )
-                .size()
-                .x
-                + 34.0;
-            let btn_reserve = btn_w.max(200.0);
-            ui.vertical(|ui| {
-                ui.set_max_width((ui.available_width() - btn_reserve).max(200.0));
-                section_title(ui, "Hardware-aware tuning");
-                ui.add(
-                    egui::Label::new(small(
-                        "One click applies the best sync, GPU driver flags, low-VRAM protection, and FPS cap for your machine.",
-                    ))
-                    .wrap(),
-                );
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add(primary(&with(ic::LIGHTNING, "Apply recommended")))
-                    .clicked()
-                {
-                    perf = crate::tune::recommended_perf(&sys, &app.s);
-                    changed = true;
-                }
-            });
-        });
+        section_title(ui, "Hardware-aware tuning");
+        ui.add(
+            egui::Label::new(small(
+                "The best sync, GPU driver flags, low-VRAM protection, and FPS cap for \
+                 your machine — apply with the Auto-tune button above.",
+            ))
+            .wrap(),
+        );
     });
 
     ui.add_space(10.0);
