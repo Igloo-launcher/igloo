@@ -2589,10 +2589,17 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
     });
     ui.add_space(12.0);
 
-    egui::ScrollArea::vertical()
+    let mut epic_scroll = egui::ScrollArea::vertical()
         .id_salt("epic_game_page")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
+        .auto_shrink([false, false]);
+    // Screenshot aid: jump the store page to a known offset so lower cards are captured.
+    if let Some(off) = std::env::var("LAUNCHER_SHOT_EPIC")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        epic_scroll = epic_scroll.vertical_scroll_offset(off);
+    }
+    epic_scroll.show(ui, |ui| {
             let gap = 16.0;
             let total = ui.available_width();
             let left_w = ((total - gap) * 0.46).floor().max(300.0);
@@ -2961,7 +2968,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                     let sum =
                                         steam_appid.and_then(|a| app.protondb.get(&a)).cloned();
                                     match sum {
-                                        Some(sum) => {
+                                        Some(sum) => ui.horizontal(|ui| {
                                             compat_label(app, ui, "ProtonDB");
                                             ui.with_layout(
                                                 Layout::right_to_left(Align::Center),
@@ -2981,19 +2988,20 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                                     );
                                                 },
                                             );
-                                        }
-                                        None => {
+                                        }),
+                                        None => ui.horizontal(|ui| {
                                             compat_label(app, ui, "ProtonDB");
                                             ui.with_layout(
                                                 Layout::right_to_left(Align::Center),
                                                 |ui| ui.spinner(),
                                             );
-                                        }
-                                    }
+                                        })
+                                    };
                                     ui.add_space(8.0);
                                 }
-                                compat_label(app, ui, "Anti-cheat");
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.horizontal(|ui| {
+                                    compat_label(app, ui, "Anti-cheat");
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     match ac_status {
                                         Some(st) => {
                                             ui.label(
@@ -3012,6 +3020,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                             );
                                         }
                                     }
+                                    });
                                 });
                             });
                     },
