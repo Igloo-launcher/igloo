@@ -41,7 +41,9 @@ pub const CLOCK: &str = "\u{e19a}";
 pub const PIN: &str = "\u{e3e2}";
 pub const PIN_OFF: &str = "\u{e3e4}";
 pub const GLOBE: &str = "\u{e288}";
-pub const WIFI_SLASH: &str = "\u{e4ea}";
+/// The font's actual glyphs: e4ea is full-signal wifi, e4f2 is wifi with a slash.
+pub const WIFI_HIGH: &str = "\u{e4ea}";
+pub const WIFI_SLASH: &str = "\u{e4f2}";
 pub const SHIELD_CHECK: &str = "\u{e40c}";
 pub const LIGHTNING: &str = "\u{e2de}";
 pub const STOREFRONT: &str = "\u{e470}";

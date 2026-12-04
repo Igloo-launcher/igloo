@@ -1238,13 +1238,13 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         }
-        // The AreWeAntiCheatYet status next to the ProtonDB rating, for any game
+        // The AreWeAntiCheatYet status stacked above the ProtonDB rating, for any game
         // the project tracks (native titles included).
         if let Some(st) = db_status {
             let line = format!("Anti-cheat: {}", st.label());
             let font = egui::FontId::proportional(13.0);
             let w = p.layout_no_wrap(line.clone(), font.clone(), st.color()).size().x;
-            let baseline = rect.bottom() - 20.0;
+            let baseline = rect.bottom() - 38.0;
             p.text(
                 egui::pos2(rect.right() - 24.0 - w, baseline),
                 egui::Align2::LEFT_BOTTOM,
@@ -1253,6 +1253,20 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                 st.color(),
             );
         }
+        // The per-game internet state painted into the artwork, like the ProtonDB
+        // rating: full wifi when allowed, slashed wifi when blocked.
+        let (wifi, wifi_colour) = if g.offline {
+            (ic::WIFI_SLASH, egui::Color32::from_rgb(190, 96, 96))
+        } else {
+            (ic::WIFI_HIGH, theme::HEAD)
+        };
+        p.text(
+            egui::pos2(rect.left() + 20.0, rect.bottom() - 20.0),
+            egui::Align2::LEFT_BOTTOM,
+            wifi,
+            egui::FontId::proportional(18.0),
+            wifi_colour,
+        );
         p.text(
             egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.22),
             egui::Align2::CENTER_BOTTOM,
@@ -1302,22 +1316,6 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
         {
             let ctx = ui.ctx().clone();
             app.play(&g.id, &ctx);
-        }
-
-        // Instant 1-click Internet Kill Switch right beside Play!
-        let (net_btn, net_tip) = if g.offline {
-            (
-                theme::active_pill_large(&with(ic::WIFI_SLASH, "Internet: Blocked")),
-                "Network access is cut off for this game via an isolated Linux namespace (localhost still works). Click to allow internet.",
-            )
-        } else {
-            (
-                theme::secondary_large(&with(ic::GLOBE, "Internet: Allowed")),
-                "Click once to block all internet access for this game without touching your system firewall.",
-            )
-        };
-        if ui.add(net_btn).on_hover_text(net_tip).clicked() {
-            app.toggle_offline(&g.id);
         }
 
         if ui
@@ -1990,32 +1988,44 @@ fn launch_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
 
     card(ui, |ui| {
         section_title(ui, "Network isolation (Quick Internet Kill Switch)");
-        ui.add(
-            egui::Label::new(small(
-                "Runs the game inside a rootless Linux network namespace with no external network interfaces. Loopback (127.0.0.1) stays up for local Wine/Steam IPC, and nothing on your system firewall is modified.",
-            ))
-            .wrap(),
-        );
         ui.add_space(6.0);
         let (state_icon, state_text) = if g.offline {
-            (ic::WIFI_SLASH, "Internet is blocked for this game.")
+            (ic::WIFI_SLASH, "Internet: Blocked")
         } else {
-            (ic::GLOBE, "Internet is allowed for this game.")
+            (ic::WIFI_HIGH, "Internet: Allowed")
         };
         ui.horizontal(|ui| {
-            ui.label(theme::bold(state_icon).size(15.0));
-            ui.label(theme::bold(state_text).size(15.0));
+            // The toggle lives here now, where the explanation is.
+            if ui
+                .add(if g.offline {
+                    theme::active_pill_large(&with(state_icon, state_text))
+                } else {
+                    theme::secondary_large(&with(state_icon, state_text))
+                })
+                .on_hover_text(if g.offline {
+                    "Click to allow internet for this game."
+                } else {
+                    "Click to block all internet access for this game without touching your system firewall."
+                })
+                .clicked()
+            {
+                app.toggle_offline(&g.id);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if let Some(b) = app.system.as_ref().and_then(|s| s.net_backend) {
+                    ui.label(small(format!("Isolation backend: {}", b.label())));
+                } else {
+                    ui.label(small(
+                        "Warning: Neither bwrap, firejail, nor unshare was found in PATH.",
+                    ));
+                }
+            });
         });
         ui.label(small(
-            "Use the Internet toggle in the top action bar to switch this on or off.",
+            "Runs the game in a rootless Linux network namespace: no external network \
+             interfaces, localhost (127.0.0.1) stays up for local Wine/Steam IPC, and \
+             nothing on your system firewall is modified.",
         ));
-        if let Some(b) = app.system.as_ref().and_then(|s| s.net_backend) {
-            ui.label(small(format!("Active isolation backend: {}", b.label())));
-        } else {
-            ui.label(small(
-                "Warning: Neither bwrap, firejail, nor unshare was found in PATH.",
-            ));
-        }
     });
 
     ui.add_space(10.0);
