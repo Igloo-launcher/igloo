@@ -276,7 +276,7 @@ fn download_and_cache(url: &str, cache_key: &str) -> Result<PathBuf, String> {
 /// Steam's keyless search: the app id whose title folds exactly to the query,
 /// so any game can get Steam's clean, logo-free hero art even when it came from
 /// another store.
-fn steam_search_appid(name: &str) -> Option<u64> {
+pub fn steam_search_appid(name: &str) -> Option<u64> {
     let fold = |s: &str| {
         s.chars()
             .filter(|c| c.is_ascii_alphanumeric())
@@ -518,6 +518,18 @@ fn epic_hero_resolves_a_clean_steam_banner() -> Result<(), Box<dyn std::error::E
     let ratio = img.width as f32 / img.height as f32;
     assert!(ratio > 2.4, "hero should be a wide Steam banner, got {}x{}", img.width, img.height);
     Ok(())
+}
+
+/// Headless proof for the Epic page's Compatibility row: a title with no
+/// Steam app id in the library (Brotato) still resolves to its Steam twin by
+/// name, and ProtonDB then has a rating for that id.
+#[test]
+#[ignore]
+fn epic_title_resolves_its_steam_twin_and_rating() {
+    let appid = steam_search_appid("Brotato");
+    assert_eq!(appid, Some(1942280));
+    let summary = crate::protondb::summary(1942280).expect("ProtonDB should have a Brotato rating");
+    assert!(summary.known(), "rating should be usable, got {summary:?}");
 }
 
 #[cfg(test)]

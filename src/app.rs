@@ -254,8 +254,16 @@ pub struct App {
     epic_auth_backup: Option<String>,
     /// ProtonDB ratings for Steam games, keyed by Steam app id.
     pub protondb: HashMap<u64, crate::protondb::Summary>,
-    protondb_pending: std::collections::HashSet<u64>,
+    pub protondb_pending: std::collections::HashSet<u64>,
+    /// App ids ProtonDB had no answer for, so the UI can stop spinning and say so.
+    pub protondb_missing: std::collections::HashSet<u64>,
     protondb_rx: Option<Receiver<(u64, Result<crate::protondb::Summary, String>)>>,
+    /// Steam app ids resolved by title for games the library has no id for (an
+    /// Epic title that was never imported from Steam). `None` means "asked and
+    /// there is no Steam twin", so the page does not ask again.
+    pub appid_cache: HashMap<String, Option<u64>>,
+    pub appid_pending: std::collections::HashSet<String>,
+    appid_rx: Option<Receiver<(String, Option<u64>)>>,
     /// The AreWeAntiCheatYet database, fetched once in the background and cached
     /// on disk for a week.
     pub anticheat: Option<crate::anticheat::Db>,
@@ -365,7 +373,11 @@ impl App {
             epic_auth_backup: None,
             protondb: HashMap::new(),
             protondb_pending: std::collections::HashSet::new(),
+            protondb_missing: std::collections::HashSet::new(),
             protondb_rx: None,
+            appid_cache: HashMap::new(),
+            appid_pending: std::collections::HashSet::new(),
+            appid_rx: None,
             anticheat: None,
             anticheat_rx: None,
             epic_installed: Vec::new(),
@@ -1286,6 +1298,32 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
         });
     }
 
+    /// ProtonDB for a game whose Steam id is not known locally: Steam's own
+    /// keyless search resolves the app id by title (once, cached), then the
+    /// usual summary fetch. Epic titles the library never imported from Steam
+    /// reach ProtonDB this way instead of leaving the row spinning forever.
+    pub fn ensure_protondb_for_title(&mut self, key: &str, title: &str, ctx: &egui::Context) {
+        if let Some(id) = self.appid_cache.get(key) {
+            if let Some(id) = id {
+                self.ensure_protondb(*id, ctx);
+            }
+            return;
+        }
+        if !self.appid_pending.insert(key.to_string()) {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.appid_rx = Some(rx);
+        let repaint = ctx.clone();
+        let title = title.to_string();
+        let key = key.to_string();
+        std::thread::spawn(move || {
+            let id = crate::art::steam_search_appid(&title);
+            let _ = tx.send((key, id));
+            repaint.request_repaint();
+        });
+    }
+
     pub fn epic_open(&mut self, app_name: &str, ctx: &egui::Context) {
         self.epic_selected = Some(app_name.to_string());
         self.epic_load_info(app_name, ctx);
@@ -2132,13 +2170,41 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
                 Ok((appid, res)) => {
                     self.protondb_rx = None;
                     self.protondb_pending.remove(&appid);
-                    if let Ok(summary) = res {
-                        self.protondb.insert(appid, summary);
+                    match res {
+                        Ok(summary) => {
+                            self.protondb_missing.remove(&appid);
+                            self.protondb.insert(appid, summary);
+                        }
+                        // No rating, or the fetch failed: record it so the page
+                        // says so instead of spinning forever.
+                        Err(_) => {
+                            self.protondb_missing.insert(appid);
+                        }
                     }
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.protondb_rx = None;
-                    self.protondb_pending.clear();
+                    for appid in self.protondb_pending.drain() {
+                        self.protondb_missing.insert(appid);
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+
+        if let Some(rx) = &self.appid_rx {
+            match rx.try_recv() {
+                Ok((key, id)) => {
+                    self.appid_rx = None;
+                    self.appid_pending.remove(&key);
+                    if let Some(id) = id {
+                        self.ensure_protondb(id, ctx);
+                    }
+                    self.appid_cache.insert(key, id);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.appid_rx = None;
+                    self.appid_pending.clear();
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }

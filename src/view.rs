@@ -2587,7 +2587,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
     // twin (the library entry carries the app id when imported; the UMU database
     // resolves the rest), and the anti-cheat project tracks titles by name.
     app.ensure_anticheat(&ctx);
-    let steam_appid = lib_game
+    let known_appid = lib_game
         .as_ref()
         .and_then(|x| x.steam_appid)
         .or_else(|| {
@@ -2595,9 +2595,22 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                 id.strip_prefix("umu-").and_then(|a| a.parse::<u64>().ok())
             })
         });
+    // An Epic title the library never imported from Steam has no local app id
+    // (Brotato is in no UMU entry), so the row used to spin forever without a
+    // request ever being sent. Resolve the Steam twin by title once instead.
+    if known_appid.is_none() && !app.appid_cache.contains_key(&g.app_name) {
+        app.ensure_protondb_for_title(&g.app_name, &g.title, &ctx);
+    }
+    let appid_pending = app.appid_pending.contains(&g.app_name);
+    let steam_appid = known_appid.or_else(|| app.appid_cache.get(&g.app_name).copied().flatten());
     if let Some(appid) = steam_appid {
         app.ensure_protondb(appid, &ctx);
     }
+    // Spin only while an answer is actually on its way; a finished "no rating"
+    // or a failed fetch says so instead of pretending to load.
+    let protondb_busy =
+        appid_pending || steam_appid.is_some_and(|a| app.protondb_pending.contains(&a));
+    let protondb_missing = steam_appid.is_some_and(|a| app.protondb_missing.contains(&a));
     let ac_status = app.anticheat.as_ref().and_then(|db| db.lookup(&g.title));
     let busy = app
         .job
@@ -3033,11 +3046,37 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                                 },
                                             );
                                         }),
-                                        None => ui.horizontal(|ui| {
+                                        None if protondb_busy => ui.horizontal(|ui| {
                                             compat_label(app, ui, "ProtonDB");
                                             ui.with_layout(
                                                 Layout::right_to_left(Align::Center),
                                                 |ui| ui.spinner(),
+                                            );
+                                        }),
+                                        None => ui.horizontal(|ui| {
+                                            compat_label(app, ui, "ProtonDB");
+                                            ui.with_layout(
+                                                Layout::right_to_left(Align::Center),
+                                                |ui| {
+                                                    let (text, tip) = if protondb_missing {
+                                                        (
+                                                            "No rating yet",
+                                                            "ProtonDB has no reports for this game's Steam entry.",
+                                                        )
+                                                    } else {
+                                                        (
+                                                            "No Steam version",
+                                                            "This title is not on Steam, so ProtonDB has no data for it.",
+                                                        )
+                                                    };
+                                                    ui.label(
+                                                        egui::RichText::new(text)
+                                                            .family(theme::semibold())
+                                                            .size(13.5)
+                                                            .color(theme::MUTED),
+                                                    )
+                                                    .on_hover_text(tip);
+                                                },
                                             );
                                         })
                                     };
@@ -3057,10 +3096,13 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                         }
                                         None => {
                                             ui.label(
-                                                egui::RichText::new("Unknown")
+                                                egui::RichText::new("Not listed")
                                                     .family(theme::semibold())
                                                     .size(13.5)
                                                     .color(theme::MUTED),
+                                            )
+                                            .on_hover_text(
+                                                "AreWeAntiCheatYet only tracks games with an anti-cheat;                                                  this title is not in its list, so there is nothing to report.",
                                             );
                                         }
                                     }
