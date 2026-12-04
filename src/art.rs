@@ -261,11 +261,30 @@ pub fn fetch_hero(
     source_key: &str,
     cache_key: &str,
 ) -> Result<PathBuf, String> {
-    let url = steam_appid
+    // Steam's library_hero is the only clean wide banner (no baked-in logo), so
+    // its art always fits under the banner's own title overlay. For non-Steam
+    // games, ask the embedded UMU database for the game's Steam app id and use
+    // Steam's hero when the title exists there too (Rocket League and most Epic
+    // titles do). Falls back to the Epic/Heroic cover otherwise.
+    let appid = steam_appid.or_else(|| {
+        crate::umu_db::lookup(name, if source_key.starts_with("epic:") { "egs" } else { "none" })
+            .and_then(|id| id.strip_prefix("umu-").map(|a| a.parse::<u64>().ok()))
+            .flatten()
+    });
+    let url = appid
         .map(steam_hero_url)
         .or_else(|| heroic_hero_url(name, source_key))
         .ok_or("No banner available for this game.")?;
-    let raw = curl_bytes(&url)?;
+    let raw = match curl_bytes(&url) {
+        Ok(raw) => raw,
+        // The UMU-derived url may 404 for games Steam does not actually host;
+        // fall through to the store's own art instead of failing the hero.
+        Err(_) if steam_appid.is_none() && url == steam_hero_url(appid.unwrap_or(0)) => {
+            let fallback = heroic_hero_url(name, source_key).ok_or("No banner available for this game.")?;
+            curl_bytes(&fallback)?
+        }
+        Err(e) => return Err(e),
+    };
     let png = to_png_w(&raw, HERO_W)?;
     crate::png::decode(&png).map_err(|e| format!("Downloaded banner is not usable: {e}"))?;
     let path = hero_cached_path(cache_key);
@@ -383,6 +402,20 @@ fn first_png_url(json: &str) -> Option<String> {
         pos = end;
     }
     None
+}
+
+/// Headless proof: an Epic game with no appid resolves a clean Steam hero.
+#[test]
+#[ignore]
+fn epic_hero_resolves_a_clean_steam_banner() -> Result<(), Box<dyn std::error::Error>> {
+    let path = fetch_hero("Rocket League", None, "epic:Sugar", "test-rocket-league")?;
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let img = crate::png::decode(&bytes).map_err(|e| e.to_string())?;
+    // Steam heroes are ~1920x620; the Epic wide box is 2560x1440. A wide result
+    // proves the clean Steam banner was fetched instead of the logo-baked cover.
+    let ratio = img.width as f32 / img.height as f32;
+    assert!(ratio > 2.4, "hero should be a wide Steam banner, got {}x{}", img.width, img.height);
+    Ok(())
 }
 
 #[cfg(test)]
