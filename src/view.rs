@@ -1791,7 +1791,7 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
         ui.add(
             egui::Label::new(small(
                 "The best sync, GPU driver flags, low-VRAM protection, and FPS cap for \
-                 your machine — apply with the Auto-tune button above.",
+                 your machine. Apply them with the Auto-tune button above.",
             ))
             .wrap(),
         );

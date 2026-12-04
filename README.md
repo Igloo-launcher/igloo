@@ -1,41 +1,41 @@
 # Igloo
 
-A fast, bloat-free, native Rust game launcher for Linux.
+A native game launcher for Linux, written in Rust.
 
-Igloo imports your installed games from Steam, Epic (via [legendary](https://github.com/Heroic-Games-Launcher/legendary)), Heroic and [Faugus](https://github.com/sunsettechuiler/faugus-launcher), and launches anything else through Proton/Wine with sensible defaults already set. One binary, no runtime dependencies beyond what your distro already ships.
+Igloo finds the games you already have installed through Steam, Heroic, Lutris and Faugus, plus your Epic library via [legendary](https://github.com/Heroic-Games-Launcher/legendary). Anything else can be added by hand and launched through Proton or Wine with sane defaults already set. It is one binary and it does not need a runtime of its own.
 
 ![Igloo](docs/igloo.png)
 
-## Features
+## What it does
 
-- **Native, tiny and fast** — egui/eframe in pure Rust. The shipped binary is ~9 MB; no Electron, no Python, no web views.
-- **Auto-import** — finds your installed games from Steam, Epic, Heroic (Epic/GOG/Amazon/sideload) and Faugus automatically; read-only, never touches their data.
-- **Hardware-aware auto-tuning** — detects your GPU, VRAM, `/dev/ntsync`, refresh rate and sets the launch environment for you: NVAPI on NVIDIA, RADV GPL on AMD, shader caches, low-VRAM guards, smart FPS caps.
-- **Per-game offline isolation** — an internet kill switch per game (bubblewrap/firejail/unshare) so online-only launchers and telemetry stay off while you play.
-- **Epic Games built in** — sign in with a real webview dialog (or paste the code), browse/install/update/move Epic games via legendary, multiple accounts.
-- **Frame generation & upscaling** — [lsfg-vk](https://github.com/Pancake/lsfg-vk) lossless frame gen and [OptiScaler](https://github.com/cdozdil/OptiScaler) deploy per game, off by default.
-- **Downloads queue** — updates wait in a queue until you start them; nothing downloads behind your back unless you turn it on.
-- **Covers, banners and wordmarks** — keyless art from Steam/Epic caches, clean logo-free heroes, transparent title logos; no API key needed (SteamGridDB optional).
-- **Proton manager** — fetch and install Proton-CachyOS, GE-Proton, Proton-EM, Wine-GE straight from GitHub.
-- **Start menu & taskbar** — per-game shortcuts with the game's own icon, panel pinning, all from inside the app.
-- **Big Picture** — a keyboard-driven cover grid (F11 from anywhere, arrows/WASD, Enter to play).
-- **Game info for Linux** — ProtonDB ratings and AreWeAntiCheatYet status right on the game page.
+- Small and quick. egui/eframe in plain Rust, about 9 MB installed. No Electron, no Python, no web view.
+- Import without touching anything. It reads Steam, Heroic, Lutris and Faugus data straight from their files, so those launchers do not have to be running or even installed.
+- Tuning that matches your machine. It reads your GPU, VRAM, refresh rate and whether `/dev/ntsync` exists, then sets the launch environment: NVAPI on NVIDIA, RADV GPL on AMD, shader caches, a VRAM guard for 8 GB cards, and an FPS cap that follows your refresh rate.
+- An internet kill switch per game, using bubblewrap, firejail or unshare. Handy for launchers that phone home, and for playing offline on purpose.
+- Epic Games built in. Sign in with a real login window, or paste the code by hand. Install, update and move games through legendary, and keep more than one account.
+- Frame generation and upscaling. [lsfg-vk](https://github.com/Pancake/lsfg-vk) and [OptiScaler](https://github.com/cdozdil/OptiScaler) can be set up per game. Both are off until you turn them on.
+- Downloads wait for you. Updates sit in a queue until you press Start, and nothing downloads on its own.
+- Art without an API key. Covers come from Steam and the Epic/Heroic caches, banners use the clean wide art, and the game's own title logo goes on top. SteamGridDB is optional if you have a key.
+- Proton downloads. Fetch Proton-CachyOS, GE-Proton, Proton-EM or Wine-GE from GitHub and install them without leaving the app.
+- Shortcuts. Add a game to the start menu with its own icon, or pin the launcher to your panel.
+- Big Picture. A cover grid you can drive with a keyboard or a controller. Arrows or WASD to move, Enter to play, F10 to leave.
+- Linux game info. ProtonDB rating and AreWeAntiCheatYet status on each game page, so you know what works before you launch it.
 
 ## Install
 
-Grab a build from the [releases](../../releases) page, then:
+Get a build from the [releases](../../releases) page.
 
-- **Deb**: `sudo apt install ./igloo_0.1.0_amd64.deb`
-- **AppImage**: `chmod +x Igloo_0.1.0_x86_64.AppImage && ./Igloo_0.1.0_x86_64.AppImage --install`
-- **Flatpak** (built from source): `packaging/build-flatpak.sh`, then `flatpak run gl.igloo.launcher`
+- Deb: `sudo apt install ./igloo_0.1.0_amd64.deb`
+- AppImage: `chmod +x Igloo_0.1.0_x86_64.AppImage && ./Igloo_0.1.0_x86_64.AppImage --install`
+- Flatpak, built from source: run `packaging/build-flatpak.sh`, then `flatpak run gl.igloo.launcher`
 
-`--install` copies the binary to `~/.local/bin`, writes the menu entry and icon; `--uninstall` removes them.
+`--install` puts the binary in `~/.local/bin` and adds the menu entry and icon. `--uninstall` takes them back out.
 
 ### Requirements
 
-A Linux desktop (X11 or Wayland), 64-bit. Optional tools that unlock more: `bubblewrap` or `firejail` (per-game offline), `mangohud` (FPS counter), `gamemoderun`, Steam + Proton (Windows games), `legendary` for Epic. Cover art fetching shells out to `curl` (as does legendary); without it the launcher still works, covers just fall back to a letter tile.
+A 64-bit Linux desktop on X11 or Wayland. Everything else is optional: `bubblewrap` or `firejail` for the kill switch, `mangohud` for the FPS counter, `gamemoderun`, Steam with Proton for Windows games, and `legendary` for Epic. Cover art is downloaded with `curl`. Without it the launcher still runs and covers fall back to a letter tile.
 
-The binary dlopens the desktop's windowing stack at runtime, so a minimal install (or the AppImage) needs the usual X11 client libraries present: `libx11-6`, `libxcursor1`, `libxrandr2`, `libxi6`, `libxinerama1`, `libxrender1`, `libxkbcommon0`, `libxkbcommon-x11-0`, `libwayland-client0`, `libegl1`, `libgl1`. The `.deb` declares all of these itself, so only AppImage and manual-build users on slim systems ever need to think about them.
+The binary loads the windowing libraries at runtime, so a small system or a manual AppImage needs the usual X11 client packages: `libx11-6`, `libxcursor1`, `libxrandr2`, `libxi6`, `libxinerama1`, `libxrender1`, `libxkbcommon0`, `libxkbcommon-x11-0`, `libwayland-client0`, `libegl1`, `libgl1`. The deb lists all of them as dependencies, so only AppImage and source builds on minimal systems have to care.
 
 ## Building
 
@@ -43,17 +43,18 @@ The binary dlopens the desktop's windowing stack at runtime, so a minimal instal
 cargo build --release
 ```
 
-That is the whole story: no codegen, no subprojects. `packaging/build-deb.sh`, `build-appimage.sh` and `build-flatpak.sh` package the release binary.
+That is all of it. There is no codegen step and no submodule to fetch. The scripts in `packaging/` turn the release binary into a deb, an AppImage or a Flatpak.
 
-## Dependencies
+## Credits
 
-- [eframe](https://github.com/emilk/egui) 0.37 (Apache-2.0), serde, serde_json, libc — the only crates.
+- [eframe](https://github.com/emilk/egui) 0.37 (Apache-2.0), serde, serde_json and libc. Those are the only crates.
 - [Phosphor Icons](https://github.com/phosphor-icons/web) Bold (MIT, embedded).
 - [Inter](https://github.com/rsms/inter) typeface (embedded).
-- [legendary](https://github.com/Heroic-Games-Launcher/legendary) (GPL-3.0) is run as a subprocess for Epic, never linked.
-- The [UMU database](https://github.com/Open-Wine-Components/umu-database) is embedded as CSV for game id resolution.
-- ProtonDB and [AreWeAntiCheatYet](https://areweanticheatyet.com) data are fetched anonymously and cached locally.
+- [legendary](https://github.com/Heroic-Games-Launcher/legendary) (GPL-3.0) runs as a separate program for Epic. It is never linked into Igloo.
+- The [UMU database](https://github.com/Open-Wine-Components/umu-database) is embedded as CSV and used to match games to their ids.
+- ProtonDB and [AreWeAntiCheatYet](https://areweanticheatyet.com) data is fetched anonymously and cached on disk.
+- Store logos belong to their stores. They are used here to label where a game came from.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Third-party assets keep their own licenses as noted above.
+MIT. See [LICENSE](LICENSE).
