@@ -226,6 +226,11 @@ pub struct App {
     /// Frames since the sign-in viewport opened; the one-time size command fires on
     /// frame 2, once the window exists, so dragging is never fought afterwards.
     pub signin_frames: u32,
+    /// The Epic account id when the sign-in dialog opened; if it changes while the
+    /// dialog is open (browser flow, legendary CLI), the login is adopted and the
+    /// dialog closes by itself.
+    signin_baseline: Option<String>,
+    signin_next_check: f64,
     /// The automatic `legendary auth` webview process, when one is running.
     pub epic_auth_rx: Option<Receiver<Result<(), String>>>,
     /// The login that was active before the automatic sign-in started; restored
@@ -329,6 +334,8 @@ impl App {
             signin_paste: String::new(),
             signin_pos: None,
             signin_frames: 0,
+            signin_baseline: None,
+            signin_next_check: 0.0,
             epic_auth_rx: None,
             epic_auth_backup: None,
             protondb: HashMap::new(),
@@ -581,6 +588,8 @@ impl App {
         self.signin_pos = Some(egui::pos2(x.max(0.0), y.max(0.0)));
         self.signin_open = true;
         self.signin_frames = 0;
+        self.signin_baseline = crate::epic::current_account_id();
+        self.signin_next_check = 0.0;
         self.epic_start_auto_signin(ctx);
     }
 
@@ -1889,6 +1898,35 @@ impl App {
                         Some("The Epic library read stopped unexpectedly. Try again.".into());
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+
+        // While the sign-in dialog is open with no auth process running, watch for
+        // the login changing outside the app (browser flow, legendary CLI): adopt
+        // it and close the dialog automatically.
+        if self.signin_open && self.epic_auth_rx.is_none() {
+            let now = ctx.input(|i| i.time);
+            if now >= self.signin_next_check {
+                self.signin_next_check = now + 1.0;
+                if let Some(id) = crate::epic::current_account_id() {
+                    if self.signin_baseline.as_deref() != Some(id.as_str()) {
+                        self.signin_baseline = Some(id.clone());
+                        match crate::epic::save_current_account() {
+                            Ok(name) => {
+                                self.epic_account = Some(name.clone());
+                                self.epic_games.clear();
+                                self.epic_info.clear();
+                                self.notify(
+                                    format!("Signed in as {name}. Reading the library…"),
+                                    false,
+                                );
+                                self.signin_open = false;
+                                self.epic_refresh(ctx);
+                            }
+                            Err(e) => self.notify(e, true),
+                        }
+                    }
+                }
             }
         }
 
