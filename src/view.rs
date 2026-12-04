@@ -2444,6 +2444,40 @@ fn info_row(
     });
 }
 
+/// The left side of a compatibility row on the Stores game page: the real
+/// ProtonDB orbit mark for that row, a glyph for the others.
+fn compat_label(app: &mut App, ui: &mut egui::Ui, label: &str) {
+    if label == "ProtonDB" {
+        if let Some(tex) = app.brand_texture(ui.ctx(), "ProtonDB") {
+            let (slot, _) = ui.allocate_exact_size(egui::vec2(17.0, 15.0), egui::Sense::hover());
+            let size = tex.size_vec2();
+            let s = (slot.width() / size.x).min(slot.height() / size.y);
+            ui.painter().image(
+                tex.id(),
+                egui::Rect::from_center_size(slot.center(), size * s),
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+                theme::MUTED,
+            );
+            ui.label(
+                egui::RichText::new(label.to_string())
+                    .size(13.5)
+                    .color(theme::MUTED),
+            );
+            return;
+        }
+    }
+    let icon = if label == "Anti-cheat" {
+        ic::SHIELD_CHECK
+    } else {
+        ic::INFO
+    };
+    ui.label(
+        egui::RichText::new(with(icon, label))
+            .size(13.5)
+            .color(theme::MUTED),
+    );
+}
+
 /// A game's own page inside Stores: artwork, what Epic knows about it, and the one action that
 /// applies right now. Clicking a tile opens this; Back returns to the shelf.
 fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
@@ -2505,6 +2539,22 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
         .find(|x| x.source_key == art_id)
         .map(|x| x.id.clone());
     let lib_game = lib_id.as_ref().and_then(|id| app.lib.get(id)).cloned();
+    // Compatibility answers for the info card: ProtonDB rates the game's Steam
+    // twin (the library entry carries the app id when imported; the UMU database
+    // resolves the rest), and the anti-cheat project tracks titles by name.
+    app.ensure_anticheat(&ctx);
+    let steam_appid = lib_game
+        .as_ref()
+        .and_then(|x| x.steam_appid)
+        .or_else(|| {
+            crate::umu_db::lookup(&g.title, "egs").and_then(|id| {
+                id.strip_prefix("umu-").and_then(|a| a.parse::<u64>().ok())
+            })
+        });
+    if let Some(appid) = steam_appid {
+        app.ensure_protondb(appid, &ctx);
+    }
+    let ac_status = app.anticheat.as_ref().and_then(|db| db.lookup(&g.title));
     let busy = app
         .job
         .as_ref()
@@ -2899,6 +2949,70 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                 };
                                 ui.add_space(8.0);
                                 ui.add(egui::Label::new(small(place)).wrap());
+                                ui.add_space(10.0);
+                                ui.separator();
+                                ui.add_space(4.0);
+                                section_title(ui, "Compatibility");
+                                ui.add_space(4.0);
+                                // ProtonDB rates how the game runs through Proton; a
+                                // native Linux build never does, the same rule the
+                                // library banner follows.
+                                if !g.native {
+                                    let sum =
+                                        steam_appid.and_then(|a| app.protondb.get(&a)).cloned();
+                                    match sum {
+                                        Some(sum) => {
+                                            compat_label(app, ui, "ProtonDB");
+                                            ui.with_layout(
+                                                Layout::right_to_left(Align::Center),
+                                                |ui| {
+                                                    let mut line = sum.tier_label();
+                                                    if sum.total > 0 {
+                                                        line.push_str(&format!(
+                                                            "  ·  {} reports",
+                                                            sum.total
+                                                        ));
+                                                    }
+                                                    ui.label(
+                                                        egui::RichText::new(line)
+                                                            .family(theme::semibold())
+                                                            .size(13.5)
+                                                            .color(sum.tier_color()),
+                                                    );
+                                                },
+                                            );
+                                        }
+                                        None => {
+                                            compat_label(app, ui, "ProtonDB");
+                                            ui.with_layout(
+                                                Layout::right_to_left(Align::Center),
+                                                |ui| ui.spinner(),
+                                            );
+                                        }
+                                    }
+                                    ui.add_space(8.0);
+                                }
+                                compat_label(app, ui, "Anti-cheat");
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    match ac_status {
+                                        Some(st) => {
+                                            ui.label(
+                                                egui::RichText::new(st.label())
+                                                    .family(theme::semibold())
+                                                    .size(13.5)
+                                                    .color(st.color()),
+                                            );
+                                        }
+                                        None => {
+                                            ui.label(
+                                                egui::RichText::new("Unknown")
+                                                    .family(theme::semibold())
+                                                    .size(13.5)
+                                                    .color(theme::MUTED),
+                                            );
+                                        }
+                                    }
+                                });
                             });
                     },
                 );
