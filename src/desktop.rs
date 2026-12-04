@@ -300,6 +300,9 @@ pub fn install_game_shortcut(name: &str, id: &str) -> Result<(), String> {
         APP_ID.to_string()
     };
     let safe_name = name.replace('\n', " ").replace('\r', " ");
+    // No StartupWMClass: `igloo --launch <id>` never opens an Igloo window - it
+    // execs the game directly - and sharing the main window's WMClass here would
+    // make the desktop pick this shortcut's icon for the running Igloo app.
     let entry = format!(
         "[Desktop Entry]\n\
          Type=Application\n\
@@ -310,8 +313,7 @@ pub fn install_game_shortcut(name: &str, id: &str) -> Result<(), String> {
          Icon={icon_name}\n\
          Terminal=false\n\
          Categories=Game;\n\
-         StartupNotify=false\n\
-         StartupWMClass={APP_ID}\n",
+         StartupNotify=false\n",
         exec = exec.display(),
         icon_name = icon_name,
         name = safe_name,
@@ -328,6 +330,11 @@ pub fn remove_game_shortcut(id: &str) -> Result<(), String> {
     let path = game_desktop_file(id);
     if path.is_file() {
         std::fs::remove_file(&path).map_err(|e| format!("Could not remove the shortcut: {e}"))?;
+        let slug_id = crate::paths::slug(id);
+        let icon_path = data_home()
+            .join("icons/hicolor/256x256/apps")
+            .join(format!("{APP_ID}-game-{slug_id}.png"));
+        let _ = std::fs::remove_file(&icon_path);
         refresh_caches();
     }
     Ok(())
@@ -340,6 +347,15 @@ fn remove_game_shortcuts() {
             let n = e.file_name().to_string_lossy().into_owned();
             if n.starts_with(&format!("{APP_ID}-game-")) && n.ends_with(".desktop") {
                 let _ = std::fs::remove_file(applications_dir().join(n));
+            }
+        }
+    }
+    let icon_dir = data_home().join("icons/hicolor/256x256/apps");
+    if let Ok(rd) = std::fs::read_dir(&icon_dir) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.starts_with(&format!("{APP_ID}-game-")) && n.ends_with(".png") {
+                let _ = std::fs::remove_file(icon_dir.join(n));
             }
         }
     }
