@@ -1225,34 +1225,85 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
         let size = (rect.height() * 0.15).clamp(32.0, 46.0);
         let title = fit_text(&p, &g.name, egui::FontId::new(size, theme::semibold()), max_w);
         let meta = fit_text(&p, &meta_short, egui::FontId::proportional(14.0), max_w);
-        // The banner's right corner stacks the compatibility status like a store
-        // page: anti-cheat on top, then the internet state and the ProtonDB rating
-        // on one row. Everything sits inside the artwork, nothing floats.
-        let row_proton = rect.bottom() - 22.0;
-        let row_ac = rect.bottom() - 40.0;
-        // Row 1: the ProtonDB rating with its real orbit mark, right-aligned.
-        let mut left_edge = rect.right() - 24.0;
+        // One status row in the banner's bottom-right corner, on the same baseline
+        // as the meta line at the bottom-left: the ProtonDB rating with its real
+        // orbit mark, then the anti-cheat verdict. Two separate rows used to float
+        // here and the anti-cheat line drifted left of the rating (it reused the
+        // running edge that belongs to a single row), which looked broken.
+        let row = rect.bottom() - 22.0;
+        let status_font = egui::FontId::proportional(13.0);
+        let mut right = rect.right() - 24.0;
+        let mut has_status = false;
+        if let Some(st) = db_status {
+            let line = format!("Anti-cheat: {}", st.label());
+            let w = p
+                .layout_no_wrap(line.clone(), status_font.clone(), st.color())
+                .size()
+                .x;
+            p.text(
+                egui::pos2(right - w, row),
+                egui::Align2::LEFT_BOTTOM,
+                line,
+                status_font.clone(),
+                st.color(),
+            );
+            // Anti-cheat only exists for online modes, so spell out what the
+            // verdict actually means instead of leaving a bare "Supported".
+            let hit = egui::Rect::from_min_size(
+                egui::pos2(right - w, row - 15.0),
+                egui::vec2(w, 15.0),
+            );
+            ui.interact(
+                hit,
+                egui::Id::unique(("banner-anticheat", g.id.as_str())),
+                Sense::hover(),
+            )
+                .on_hover_text(
+                    "AreWeAntiCheatYet: this game's anti-cheat runs on Linux, so its online \
+                     modes should work. Games with no anti-cheat have no entry here.",
+                );
+            right -= w;
+            has_status = true;
+        }
         if !g.native {
             if let Some(sum) = g.steam_appid.and_then(|a| app.protondb.get(&a)).cloned() {
+                if has_status {
+                    let sep = "  ·  ";
+                    let w = p
+                        .layout_no_wrap(sep.to_string(), status_font.clone(), theme::MUTED)
+                        .size()
+                        .x;
+                    p.text(
+                        egui::pos2(right - w, row),
+                        egui::Align2::LEFT_BOTTOM,
+                        sep,
+                        status_font.clone(),
+                        theme::MUTED,
+                    );
+                    right -= w;
+                }
                 let mut line = format!("ProtonDB {}", sum.tier_label());
                 if sum.total > 0 {
                     line.push_str(&format!("  ·  {} reports", sum.total));
                 }
-                let font = egui::FontId::proportional(13.0);
                 let colour = sum.tier_color();
-                let w = p.layout_no_wrap(line.clone(), font.clone(), colour).size().x;
+                let w = p
+                    .layout_no_wrap(line.clone(), status_font.clone(), colour)
+                    .size()
+                    .x;
                 p.text(
-                    egui::pos2(left_edge - w, row_proton),
+                    egui::pos2(right - w, row),
                     egui::Align2::LEFT_BOTTOM,
                     line,
-                    font,
+                    status_font.clone(),
                     colour,
                 );
+                right -= w;
                 if let Some(logo) = app.brand_texture(ui.ctx(), "ProtonDB") {
                     let logo_size = logo.size_vec2();
                     let s = (13.0f32 / logo_size.x.max(logo_size.y)).min(1.0);
                     let lrect = egui::Rect::from_center_size(
-                        egui::pos2(left_edge - w - 14.0, row_proton - 6.0),
+                        egui::pos2(right - 7.0, row - 6.0),
                         logo_size * s,
                     );
                     p.image(
@@ -1261,26 +1312,8 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                         egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
                         colour,
                     );
-                    left_edge -= w + 22.0;
-                } else {
-                    left_edge -= w + 8.0;
                 }
             }
-        }
-        // Row 2: the anti-cheat status alone - the internet state has its own
-        // toggle on the Launch & Isolation tab, so a corner wifi icon was just
-        // duplicating what the tab already shows and controls.
-        if let Some(st) = db_status {
-            let line = format!("Anti-cheat: {}", st.label());
-            let font = egui::FontId::proportional(13.0);
-            let w = p.layout_no_wrap(line.clone(), font.clone(), st.color()).size().x;
-            p.text(
-                egui::pos2(left_edge - w, row_ac),
-                egui::Align2::LEFT_BOTTOM,
-                line,
-                font,
-                st.color(),
-            );
         }
         // Draw Steam's transparent title logo at bottom-left when we have one; it
         // is the same wordmark Steam uses to overlay its library hero, so it never
@@ -1659,10 +1692,22 @@ fn your_pc_card(app: &App, ui: &mut egui::Ui, sys: &crate::system::SystemInfo) {
             .main_gpu()
             .map(|g| crate::system::short_hw_name(&g.name))
             .unwrap_or_else(|| "Unknown".into());
-        let vram = sys
-            .vram_gb()
-            .map(|v| format!("{v:.0} GB"))
-            .unwrap_or_else(|| "Unknown".into());
+        // The VRAM belongs on the Graphics card tile: as a fifth tile it was left
+        // alone on a third row, so this card stood taller than Status and left a
+        // dead half-row. NVIDIA's marketing name already carries the size
+        // ("GTX 1660 6GB"), so only append the capacity when it does not.
+        let gpu_value = match sys.vram_gb() {
+            Some(v) => {
+                let n = format!("{v:.0}");
+                let compact = gpu.to_lowercase().replace(' ', "");
+                if compact.contains(&format!("{n}gb")) {
+                    gpu
+                } else {
+                    format!("{gpu} · {n} GB")
+                }
+            }
+            None => gpu,
+        };
         let ram = sys
             .ram_gb
             .map(|r| format!("{r:.0} GB"))
@@ -1675,8 +1720,7 @@ fn your_pc_card(app: &App, ui: &mut egui::Ui, sys: &crate::system::SystemInfo) {
         let hz = format!("{} Hz", app.s.effective_hz(sys));
 
         let items = [
-            ("Graphics card", gpu),
-            ("VRAM", vram),
+            ("Graphics card", gpu_value),
             ("System RAM", ram),
             ("Processor", cpu),
             ("Display", hz),
