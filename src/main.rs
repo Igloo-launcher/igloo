@@ -42,6 +42,28 @@ fn main() -> eframe::Result<()> {
     }
     unsafe { std::env::set_var("XMODIFIERS", "@im=none") };
 
+    // `igloo --launch <game-id>`: starts a library game through the full pipeline
+    // (tuning, isolation, runners). Used by the per-game start-menu shortcuts.
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--launch") {
+        let id = args
+            .iter()
+            .position(|a| a == "--launch")
+            .and_then(|i| args.get(i + 1))
+            .cloned();
+        let Some(id) = id else {
+            eprintln!("Usage: igloo --launch <game-id>");
+            std::process::exit(2);
+        };
+        return match app::App::launch_by_id(&id) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                eprintln!("Launch failed: {e}");
+                std::process::exit(1);
+            }
+        };
+    }
+
     if std::env::args().any(|a| a == "--version") {
         println!("igloo {}", env!("CARGO_PKG_VERSION"));
         return Ok(());

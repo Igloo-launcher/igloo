@@ -58,6 +58,7 @@ pub fn install() -> Result<PathBuf, String> {
 /// Removes the menu entry, icons, and the copied executable.
 pub fn uninstall() -> Result<(), String> {
     let _ = std::fs::remove_file(desktop_file());
+    remove_game_shortcuts();
     for size in ICON_SIZES {
         let _ = std::fs::remove_file(icon_file(size));
     }
@@ -260,6 +261,72 @@ fn write_desktop_entry(exec: &Path) -> Result<(), String> {
         .map_err(|e| format!("Could not write the menu entry: {e}"))?;
     make_executable(&desktop_file());
     Ok(())
+}
+
+
+/// A per-game `.desktop` entry: `igloo-game-<id>.desktop` with Exec pointing at
+/// `igloo --launch <id>`, so the menu launches the game through the launcher's
+/// full pipeline (tuning, isolation, runners).
+pub fn game_desktop_file(id: &str) -> PathBuf {
+    applications_dir().join(format!("{APP_ID}-game-{id}.desktop"))
+}
+
+pub fn game_shortcut_exists(id: &str) -> bool {
+    game_desktop_file(id).is_file()
+}
+
+/// Writes the per-game start-menu entry. The saved game name is shown; escaping
+/// is trivial because ids are slugs.
+pub fn install_game_shortcut(name: &str, id: &str) -> Result<(), String> {
+    let exec = bin_target();
+    if !exec.is_file() {
+        return Err("Igloo is not installed to the menu yet; run igloo --install first.".into());
+    }
+    let dir = applications_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    let safe_name = name.replace('\n', " ").replace('\r', " ");
+    let entry = format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Version=1.0\n\
+         Name={name}\n\
+         Comment={DISPLAY_NAME}: {safe_name}\n\
+         Exec={exec} --launch {id}\n\
+         Icon={APP_ID}\n\
+         Terminal=false\n\
+         Categories=Game;\n\
+         StartupNotify=false\n\
+         StartupWMClass={APP_ID}\n",
+        exec = exec.display(),
+        name = safe_name,
+        id = crate::paths::slug(id),
+    );
+    crate::paths::write_atomic(&game_desktop_file(id), entry.as_bytes())
+        .map_err(|e| format!("Could not write the shortcut: {e}"))?;
+    make_executable(&game_desktop_file(id));
+    refresh_caches();
+    Ok(())
+}
+
+pub fn remove_game_shortcut(id: &str) -> Result<(), String> {
+    let path = game_desktop_file(id);
+    if path.is_file() {
+        std::fs::remove_file(&path).map_err(|e| format!("Could not remove the shortcut: {e}"))?;
+        refresh_caches();
+    }
+    Ok(())
+}
+
+/// Removes every per-game shortcut (used by --uninstall).
+fn remove_game_shortcuts() {
+    if let Ok(rd) = std::fs::read_dir(applications_dir()) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.starts_with(&format!("{APP_ID}-game-")) && n.ends_with(".desktop") {
+                let _ = std::fs::remove_file(applications_dir().join(n));
+            }
+        }
+    }
 }
 
 /// Best-effort: lets menus/panels pick up the new entry and icon without a re-login. Any

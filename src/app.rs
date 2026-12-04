@@ -926,6 +926,30 @@ impl App {
         });
     }
 
+
+/// CLI entry for per-game start-menu shortcuts: `igloo --launch <game-id>`.
+/// Loads the library and settings from disk, runs the game through the normal
+/// pipeline (tuning, isolation, runners) and waits for it to finish.
+pub fn launch_by_id(id: &str) -> Result<(), String> {
+    let settings = crate::settings::Settings::load();
+    let lib = crate::settings::Library::load();
+    let Some(game) = lib.get(id).cloned() else {
+        return Err(format!("No game with id {id} in the library."));
+    };
+    let sys = crate::system::SystemInfo::detect();
+    let runners = crate::runner::discover();
+    let job = jobs::Job::new(None);
+    let log_path = crate::paths::logs_dir().join(format!("{}.log", game.id));
+    let res = crate::ops::launch_game(job.clone(), game, settings, sys, runners);
+    let res = res.map(|_| ()).map_err(|e| e);
+    jobs::finish(
+        &job,
+        res.clone(),
+        Some(log_path),
+    );
+    res
+}
+
     pub fn stop_running(&self) {
         if let Some((_, j)) = &self.job {
             jobs::stop(j);

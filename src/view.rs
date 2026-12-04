@@ -996,6 +996,33 @@ fn sidebar_row(app: &mut App, ui: &mut egui::Ui, g: &Game) {
             app.toggle_offline(&g.id);
             ui.close();
         }
+        // Start-menu shortcut for the game: create/remove as a pair.
+        let shortcut_label = if crate::desktop::game_shortcut_exists(&g.id) {
+            with(ic::TRASH, "Remove start-menu shortcut")
+        } else {
+            with(ic::DESKTOP, "Add to start menu")
+        };
+        if ui.button(shortcut_label).clicked() {
+            let res = if crate::desktop::game_shortcut_exists(&g.id) {
+                crate::desktop::remove_game_shortcut(&g.id)
+            } else {
+                crate::desktop::install_game_shortcut(&g.name, &g.id)
+            };
+            match res {
+                Ok(()) => {
+                    app.notify(
+                        if crate::desktop::game_shortcut_exists(&g.id) {
+                            format!("Added {} to your start menu.", g.name)
+                        } else {
+                            format!("Removed the {} shortcut.", g.name)
+                        },
+                        false,
+                    );
+                }
+                Err(e) => app.notify(e, true),
+            }
+            ui.close();
+        }
         ui.separator();
         let dir = g.effective_working_dir();
         if dir.is_dir() && ui.button(with(ic::FOLDER, "Open file location")).clicked() {
@@ -1198,10 +1225,44 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
         let size = (rect.height() * 0.15).clamp(32.0, 46.0);
         let title = fit_text(&p, &g.name, egui::FontId::new(size, theme::semibold()), max_w);
         let meta = fit_text(&p, &meta_short, egui::FontId::proportional(14.0), max_w);
-        // ProtonDB rating sits in the corner of the banner, like a store's review score.
-        // The medal is painted next to the words so the tier reads at a glance. Only
-        // for games that actually run through Proton/Wine: a native Linux game has no
-        // Proton rating that matters.
+        // The banner's right corner stacks the compatibility status like a store
+        // page: anti-cheat on top, then the internet state and the ProtonDB rating
+        // on one row. Everything sits inside the artwork, nothing floats.
+        let mut x = rect.right() - 24.0;
+        let row_proton = rect.bottom() - 22.0;
+        let row_ac = rect.bottom() - 40.0;
+        if let Some(st) = db_status {
+            let line = format!("Anti-cheat: {}", st.label());
+            let font = egui::FontId::proportional(13.0);
+            let w = p.layout_no_wrap(line.clone(), font.clone(), st.color()).size().x;
+            p.text(
+                egui::pos2(x - w, row_ac),
+                egui::Align2::LEFT_BOTTOM,
+                line,
+                font,
+                st.color(),
+            );
+        }
+        let (wifi, wifi_colour) = if g.offline {
+            (ic::WIFI_SLASH, egui::Color32::from_rgb(190, 96, 96))
+        } else {
+            (ic::WIFI_HIGH, theme::HEAD)
+        };
+        // The per-game internet state leads the row: full wifi when allowed,
+        // slashed wifi when blocked.
+        let wifi_font = egui::FontId::proportional(16.0);
+        let ww = p
+            .layout_no_wrap(wifi.to_string(), wifi_font.clone(), wifi_colour)
+            .size()
+            .x;
+        p.text(
+            egui::pos2(x - ww, row_proton),
+            egui::Align2::LEFT_BOTTOM,
+            wifi,
+            wifi_font,
+            wifi_colour,
+        );
+        x -= ww + 8.0;
         if !g.native {
             if let Some(sum) = g.steam_appid.and_then(|a| app.protondb.get(&a)).cloned() {
                 let mut line = format!("ProtonDB {}", sum.tier_label());
@@ -1211,62 +1272,31 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                 let font = egui::FontId::proportional(13.0);
                 let colour = sum.tier_color();
                 let w = p.layout_no_wrap(line.clone(), font.clone(), colour).size().x;
-                let baseline = rect.bottom() - 20.0;
-                let left = rect.right() - 24.0 - w;
-                // The real ProtonDB orbit mark instead of a painted circle, tinted
-                // with the tier colour.
-                if let Some(logo) = app.brand_texture(ui.ctx(), "ProtonDB") {
-                let logo_size = logo.size_vec2();
-                let s = (13.0f32 / logo_size.x.max(logo_size.y)).min(1.0);
-                let lrect = egui::Rect::from_center_size(
-                    egui::pos2(left - 13.0, baseline - 6.0),
-                    logo_size * s,
-                );
-                p.image(
-                    logo.id(),
-                    lrect,
-                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
-                    colour,
-                );
                 p.text(
-                    egui::pos2(left, baseline),
+                    egui::pos2(x - w, row_proton),
                     egui::Align2::LEFT_BOTTOM,
                     line,
                     font,
                     colour,
                 );
+                // The real ProtonDB orbit mark, tinted with the tier colour, left of
+                // the words.
+                if let Some(logo) = app.brand_texture(ui.ctx(), "ProtonDB") {
+                    let logo_size = logo.size_vec2();
+                    let s = (13.0f32 / logo_size.x.max(logo_size.y)).min(1.0);
+                    let lrect = egui::Rect::from_center_size(
+                        egui::pos2(x - w - 14.0, row_proton - 6.0),
+                        logo_size * s,
+                    );
+                    p.image(
+                        logo.id(),
+                        lrect,
+                        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+                        colour,
+                    );
                 }
             }
         }
-        // The AreWeAntiCheatYet status stacked above the ProtonDB rating, for any game
-        // the project tracks (native titles included).
-        if let Some(st) = db_status {
-            let line = format!("Anti-cheat: {}", st.label());
-            let font = egui::FontId::proportional(13.0);
-            let w = p.layout_no_wrap(line.clone(), font.clone(), st.color()).size().x;
-            let baseline = rect.bottom() - 38.0;
-            p.text(
-                egui::pos2(rect.right() - 24.0 - w, baseline),
-                egui::Align2::LEFT_BOTTOM,
-                line,
-                font,
-                st.color(),
-            );
-        }
-        // The per-game internet state painted into the artwork, like the ProtonDB
-        // rating: full wifi when allowed, slashed wifi when blocked.
-        let (wifi, wifi_colour) = if g.offline {
-            (ic::WIFI_SLASH, egui::Color32::from_rgb(190, 96, 96))
-        } else {
-            (ic::WIFI_HIGH, theme::HEAD)
-        };
-        p.text(
-            egui::pos2(rect.left() + 20.0, rect.bottom() - 20.0),
-            egui::Align2::LEFT_BOTTOM,
-            wifi,
-            egui::FontId::proportional(18.0),
-            wifi_colour,
-        );
         p.text(
             egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.22),
             egui::Align2::CENTER_BOTTOM,
