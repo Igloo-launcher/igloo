@@ -241,6 +241,10 @@ pub struct App {
     pub protondb: HashMap<u64, crate::protondb::Summary>,
     protondb_pending: std::collections::HashSet<u64>,
     protondb_rx: Option<Receiver<(u64, Result<crate::protondb::Summary, String>)>>,
+    /// The AreWeAntiCheatYet database, fetched once in the background and cached
+    /// on disk for a week.
+    pub anticheat: Option<crate::anticheat::Db>,
+    anticheat_rx: Option<Receiver<Result<crate::anticheat::Db, String>>>,
 
     pub shot: Option<ShotState>,
 }
@@ -342,6 +346,8 @@ impl App {
             protondb: HashMap::new(),
             protondb_pending: std::collections::HashSet::new(),
             protondb_rx: None,
+            anticheat: None,
+            anticheat_rx: None,
             epic_installed: Vec::new(),
             shot: std::env::var_os("LAUNCHER_SELF_SHOT").map(|d| ShotState {
                 dir: PathBuf::from(d),
@@ -1168,6 +1174,26 @@ impl App {
     /// Opens a game's own page: selects it and starts the (one-off, cached) size lookup.
     /// Ask ProtonDB how a Steam game rates under Proton. Cached for a week on disk, so this
     /// normally answers without touching the network.
+    /// Fetches the AreWeAntiCheatYet database once (cached on disk for a week)
+    /// so compatibility answers are instant everywhere.
+    pub fn ensure_anticheat(&mut self, ctx: &egui::Context) {
+        if self.anticheat.is_some() || self.anticheat_rx.is_some() {
+            return;
+        }
+        if let Some(db) = crate::anticheat::cached() {
+            self.anticheat = Some(db);
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.anticheat_rx = Some(rx);
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let res = crate::anticheat::fetch_and_cache();
+            let _ = tx.send(res);
+            repaint.request_repaint();
+        });
+    }
+
     pub fn ensure_protondb(&mut self, appid: u64, ctx: &egui::Context) {
         if self.protondb.contains_key(&appid) || !self.protondb_pending.insert(appid) {
             return;
@@ -2011,6 +2037,15 @@ impl App {
                     self.notify("The update check stopped unexpectedly. Try again.", true);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+
+        // The AreWeAntiCheatYet database arrived (or the fetch failed; the banner
+        // simply stays without an anticheat line).
+        if let Some(rx) = &self.anticheat_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.anticheat = res.ok();
+                self.anticheat_rx = None;
             }
         }
 

@@ -1112,6 +1112,7 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
     // arrives (or for games with none), the compact header keeps the page usable.
     app.ensure_art(&g.id, ui.ctx());
     app.ensure_hero(&g.id, ui.ctx());
+    app.ensure_anticheat(ui.ctx());
     if let Some(appid) = g.steam_appid {
         app.ensure_protondb(appid, ui.ctx());
     }
@@ -1192,6 +1193,8 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
         );
         // Centred over the artwork, the way a store page sets a game's name.
         let max_w = rect.width() * 0.86;
+        // Anti-cheat status for the banner corner, when the project tracks this game.
+        let db_status = app.anticheat.as_ref().and_then(|db| db.lookup(&g.name));
         let size = (rect.height() * 0.15).clamp(32.0, 46.0);
         let title = fit_text(&p, &g.name, egui::FontId::new(size, theme::semibold()), max_w);
         let meta = fit_text(&p, &meta_short, egui::FontId::proportional(14.0), max_w);
@@ -1210,9 +1213,21 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                 let w = p.layout_no_wrap(line.clone(), font.clone(), colour).size().x;
                 let baseline = rect.bottom() - 20.0;
                 let left = rect.right() - 24.0 - w;
-                let medal = egui::pos2(left - 11.0, baseline - 5.0);
-                p.circle_filled(medal, 5.5, colour);
-                p.circle_filled(medal, 2.2, theme::BG);
+                // The real ProtonDB orbit mark instead of a painted circle, tinted
+                // with the tier colour.
+                if let Some(logo) = app.brand_texture(ui.ctx(), "ProtonDB") {
+                let logo_size = logo.size_vec2();
+                let s = (13.0f32 / logo_size.x.max(logo_size.y)).min(1.0);
+                let lrect = egui::Rect::from_center_size(
+                    egui::pos2(left - 13.0, baseline - 6.0),
+                    logo_size * s,
+                );
+                p.image(
+                    logo.id(),
+                    lrect,
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+                    colour,
+                );
                 p.text(
                     egui::pos2(left, baseline),
                     egui::Align2::LEFT_BOTTOM,
@@ -1220,7 +1235,23 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                     font,
                     colour,
                 );
+                }
             }
+        }
+        // The AreWeAntiCheatYet status next to the ProtonDB rating, for any game
+        // the project tracks (native titles included).
+        if let Some(st) = db_status {
+            let line = format!("Anti-cheat: {}", st.label());
+            let font = egui::FontId::proportional(13.0);
+            let w = p.layout_no_wrap(line.clone(), font.clone(), st.color()).size().x;
+            let baseline = rect.bottom() - 20.0;
+            p.text(
+                egui::pos2(rect.right() - 24.0 - w, baseline),
+                egui::Align2::LEFT_BOTTOM,
+                line,
+                font,
+                st.color(),
+            );
         }
         p.text(
             egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.22),
@@ -4651,6 +4682,22 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                         "Epic downloads through legendary, with the login you already have. \
                          Nothing is purchased.",
                     )).wrap());
+                    // Compatibility check before anything is spent: ProtonDB cannot
+                    // answer without a Steam app id, but the anti-cheat database
+                    // tracks Epic titles by name.
+                    app.ensure_anticheat(ctx);
+                    if let Some(st) = app
+                        .anticheat
+                        .as_ref()
+                        .and_then(|db| db.lookup(&title))
+                    {
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(format!("Anti-cheat: {}", st.label()))
+                                .size(14.0)
+                                .color(st.color()),
+                        );
+                    }
                     ui.add_space(10.0);
                     ui.label("Install to");
                     ui.horizontal(|ui| {

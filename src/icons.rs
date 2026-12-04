@@ -236,6 +236,8 @@ pub const STEAM_PNG: &[u8] = include_bytes!("../assets/icons/steam.png");
 pub const EPIC_PNG: &[u8] = include_bytes!("../assets/icons/epic.png");
 pub const HEROIC_PNG: &[u8] = include_bytes!("../assets/icons/heroic.png");
 pub const FAUGUS_PNG: &[u8] = include_bytes!("../assets/icons/faugus.png");
+/// The real ProtonDB orbit mark, monochrome white like the other store marks.
+pub const PROTONDB_PNG: &[u8] = include_bytes!("../assets/icons/protondb.png");
 
 /// Pre-scaled 96 px variants; [`crate::app::App::brand_texture`] draws these so the
 /// GPU minifies about 6:1 into a 16 px menu row instead of 30:1 from the masters.
@@ -259,6 +261,8 @@ pub fn brand_decoded(name: &str, small: bool) -> Result<crate::png::Image, Strin
             ("Heroic", true),
             ("Faugus", false),
             ("Faugus", true),
+            ("ProtonDB", false),
+            ("ProtonDB", true),
         ]
         .into_iter()
         .map(|(n, s)| {
@@ -266,6 +270,7 @@ pub fn brand_decoded(name: &str, small: bool) -> Result<crate::png::Image, Strin
                 "Steam" => (STEAM_PNG, STEAM_PNG_96),
                 "Epic" => (EPIC_PNG, EPIC_PNG_96),
                 "Heroic" => (HEROIC_PNG, HEROIC_PNG_96),
+                "ProtonDB" => (PROTONDB_PNG, PROTONDB_PNG),
                 _ => (FAUGUS_PNG, FAUGUS_PNG_96),
             };
             ((n, s), crate::png::decode(if s { tiny } else { big }))
@@ -281,6 +286,8 @@ pub fn brand_decoded(name: &str, small: bool) -> Result<crate::png::Image, Strin
             "Heroic"
         } else if name.eq_ignore_ascii_case("Faugus") {
             "Faugus"
+        } else if name.eq_ignore_ascii_case("ProtonDB") {
+            "ProtonDB"
         } else {
             return Err(format!("no embedded mark for store {name}"));
         },
@@ -342,7 +349,7 @@ mod brand_tests {
     /// Every embedded store mark decodes, is white-on-transparent only, and carries ink.
     #[test]
     fn store_marks_are_white_monochrome_with_ink() {
-        for name in ["Steam", "Epic", "Heroic", "Faugus"] {
+        for name in ["Steam", "Epic", "Heroic", "Faugus", "ProtonDB"] {
             let img = super::brand_decoded(name, false)
                 .unwrap_or_else(|e| panic!("{name} must decode: {e}"));
             let mut ink = 0usize;
