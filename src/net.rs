@@ -24,6 +24,7 @@ impl NetBackend {
         }
     }
 
+    #[allow(dead_code)] // kept for diagnostics; the Overview no longer shows the backend short name
     pub fn short(self) -> &'static str {
         match self {
             NetBackend::Bwrap => "bwrap",

@@ -1603,18 +1603,6 @@ fn game_status_card(app: &App, ui: &mut egui::Ui, g: &Game, cap: Option<u32>) {
             .last_played
             .map(crate::paths::ago)
             .unwrap_or_else(|| "Never".into());
-        let net = if g.offline {
-            format!(
-                "Blocked ({})",
-                app.system
-                    .as_ref()
-                    .and_then(|s| s.net_backend)
-                    .map(|b| b.short())
-                    .unwrap_or("none")
-            )
-        } else {
-            "Allowed".into()
-        };
         let fps = cap
             .map(|c| format!("{c} fps"))
             .unwrap_or_else(|| "Uncapped".into());
@@ -1625,35 +1613,14 @@ fn game_status_card(app: &App, ui: &mut egui::Ui, g: &Game, cap: Option<u32>) {
         } else {
             "Default"
         };
-        let lsfg = if g.perf.lsfg.on {
-            format!("{}x (flow {:.2})", g.perf.lsfg.multiplier, g.perf.lsfg.flow_scale)
-        } else {
-            "Off".into()
-        };
-        let opti = if g.native {
-            "N/A".to_string()
-        } else if g.perf.optiscaler {
-            g.perf.optiscaler_proxy.filename().to_string()
-        } else {
-            "Off".to_string()
-        };
-        let shaders = if g.perf.shader_cache {
-            "Cached".to_string()
-        } else {
-            "Off".to_string()
-        };
 
-        // Eight tiles, like Your PC beside it: four rows each, so both cards end at the
-        // same height instead of one column running short.
+        // Only what is worth a glance here: the internet state lives in Launch &
+        // Isolation, lsfg/OptiScaler/shader details in Performance & Tuning.
         let items = [
             ("Playtime", playtime),
             ("Last played", last),
-            ("Internet", net),
             ("FPS cap", fps),
             ("Sync", sync.into()),
-            ("lsfg-vk", lsfg),
-            ("OptiScaler", opti),
-            ("Shader cache", shaders),
         ];
         tile_grid(ui, &items);
     });
@@ -1691,19 +1658,6 @@ fn your_pc_card(app: &App, ui: &mut egui::Ui, sys: &crate::system::SystemInfo) {
             .as_deref()
             .map(crate::system::short_hw_name)
             .unwrap_or_else(|| "Unknown".into());
-        let ntsync = if sys.ntsync { "Ready" } else { "Absent" }.into();
-        let net_iso = sys
-            .net_backend
-            .map(|b| b.short().into())
-            .unwrap_or_else(|| "Missing".into());
-        let lsfg = if app.lsfg_present && app.lsfg_dll_present {
-            "Ready"
-        } else if app.lsfg_present {
-            "No DLL"
-        } else {
-            "Not found"
-        }
-        .into();
         let hz = format!("{} Hz", app.s.effective_hz(sys));
 
         let items = [
@@ -1711,9 +1665,6 @@ fn your_pc_card(app: &App, ui: &mut egui::Ui, sys: &crate::system::SystemInfo) {
             ("VRAM", vram),
             ("System RAM", ram),
             ("Processor", cpu),
-            ("ntsync", ntsync),
-            ("Net isolate", net_iso),
-            ("lsfg-vk", lsfg),
             ("Display", hz),
         ];
         tile_grid(ui, &items);
