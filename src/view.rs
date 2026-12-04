@@ -2919,9 +2919,11 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                     ui.separator();
                 }
                 let accounts = crate::epic::list_accounts();
-                let current = app.epic_account.clone().map(|n| crate::paths::slug(&n));
-                for (slug, display) in &accounts {
-                    if current.as_deref() == Some(slug.as_str()) {
+                // The current login is matched by account id, not by name: names
+                // come in slug variants and file names drift, ids never do.
+                let current = crate::epic::current_account_id();
+                for (slug, display, id) in &accounts {
+                    if !id.is_empty() && current.as_deref() == Some(id.as_str()) {
                         continue;
                     }
                     if ui.button(with(ic::USER_CIRCLE, display)).clicked() {

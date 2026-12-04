@@ -317,10 +317,10 @@ pub fn save_current_account() -> Result<String, String> {
 }
 
 /// The display names of every saved Epic login.
-/// Every saved Epic login as (file slug, display name); the display name comes
-/// from the login data itself so the menu shows `PlayerThree`, not the
-/// lowercased file name.
-pub fn list_accounts() -> Vec<(String, String)> {
+/// Every saved Epic login as (file slug, display name, account id); the display
+/// name comes from the login data itself so the menu shows `PlayerThree`, not
+/// the lowercased file name.
+pub fn list_accounts() -> Vec<(String, String, String)> {
     let mut out = Vec::new();
     if let Ok(rd) = std::fs::read_dir(accounts_dir()) {
         for e in rd.flatten() {
@@ -329,17 +329,24 @@ pub fn list_accounts() -> Vec<(String, String)> {
                 if slug == "current" {
                     continue;
                 }
-                let display = std::fs::read_to_string(accounts_dir().join(&fname))
-                    .ok()
-                    .and_then(|t| field_str(&t, "displayName"))
+                let text = std::fs::read_to_string(accounts_dir().join(&fname))
+                    .unwrap_or_default();
+                let display = field_str(&text, "displayName")
                     .filter(|d| !d.is_empty())
                     .unwrap_or_else(|| slug.to_string());
-                out.push((slug.to_string(), display));
+                let id = field_str(&text, "account_id").unwrap_or_default();
+                out.push((slug.to_string(), display, id));
             }
         }
     }
     out.sort();
     out
+}
+
+/// The Epic account id of the login legendary currently holds.
+pub fn current_account_id() -> Option<String> {
+    let text = current_user_json()?;
+    field_str(&text, "account_id")
 }
 
 /// Puts a saved login back into legendary's config so it becomes the active one.
