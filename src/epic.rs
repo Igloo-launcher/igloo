@@ -291,24 +291,29 @@ pub fn restore_user_json(text: &str) {
 pub fn save_current_account() -> Result<String, String> {
     let text = current_user_json().ok_or("There is no login to save.")?;
     let name = field_str(&text, "displayName").unwrap_or_default();
+    let id = field_str(&text, "account_id");
     let label = if name.is_empty() {
-        field_str(&text, "account_id").unwrap_or_else(|| "account".to_string())
+        id.clone().unwrap_or_else(|| "account".to_string())
     } else {
         name.clone()
     };
     let dir = accounts_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {dir:?}: {e}"))?;
     let mut file = dir.join(format!("{}.json", crate::paths::slug(&label)));
-    // Two different Epic accounts can share a display name; never overwrite one
-    // with the other - suffix the file with the account id instead.
-    if file.is_file() {
-        if let Ok(existing) = std::fs::read_to_string(&file) {
-            if existing != text {
-                if let Some(id) = field_str(&text, "account_id") {
-                    let suffix = id.get(0..8).unwrap_or(&id).to_ascii_lowercase();
-                    file = dir.join(format!("{}.{}.json", crate::paths::slug(&label), suffix));
-                }
-            }
+    // Every re-login of the same Epic account carries fresh tokens, so the raw
+    // JSON never compares equal twice; identity is the account id. Overwrite the
+    // file the login already sits in, whatever name it was saved under, and only
+    // pick a suffixed name when a DIFFERENT account claims the same display name.
+    if let Some(id) = id.as_deref().filter(|id| !id.is_empty()) {
+        let same = list_accounts()
+            .into_iter()
+            .find(|(_, _, existing)| existing == id)
+            .map(|(slug, _, _)| slug);
+        if let Some(slug) = same {
+            file = dir.join(format!("{slug}.json"));
+        } else if file.is_file() {
+            let suffix = id.get(0..8).unwrap_or(id).to_ascii_lowercase();
+            file = dir.join(format!("{}.{}.json", crate::paths::slug(&label), suffix));
         }
     }
     crate::paths::write_atomic(&file, text.as_bytes())
@@ -329,18 +334,57 @@ pub fn list_accounts() -> Vec<(String, String, String)> {
                 if slug == "current" {
                     continue;
                 }
-                let text = std::fs::read_to_string(accounts_dir().join(&fname))
-                    .unwrap_or_default();
+                let path = accounts_dir().join(&fname);
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
                 let display = field_str(&text, "displayName")
                     .filter(|d| !d.is_empty())
                     .unwrap_or_else(|| slug.to_string());
                 let id = field_str(&text, "account_id").unwrap_or_default();
-                out.push((slug.to_string(), display, id));
+                let modified = e
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                out.push((slug.to_string(), display, id, modified));
             }
         }
     }
     out.sort();
-    out
+    dedupe_accounts(out)
+}
+
+/// One login means one menu row: collapse entries sharing an account id,
+/// keeping the newest file (it holds the freshest tokens). Files with no id
+/// at all stay as-is; they carry no identity to collapse by.
+fn dedupe_accounts(
+    entries: Vec<(String, String, String, u64)>,
+) -> Vec<(String, String, String)> {
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut deduped: Vec<(String, String, String, u64)> = Vec::new();
+    for (slug, display, id, modified) in entries {
+        if id.is_empty() {
+            deduped.push((slug, display, id, modified));
+            continue;
+        }
+        match seen.get(&id) {
+            Some(&i) => {
+                if modified > deduped[i].3 {
+                    deduped[i].0 = slug;
+                    deduped[i].3 = modified;
+                }
+            }
+            None => {
+                seen.insert(id.clone(), deduped.len());
+                deduped.push((slug, display, id, modified));
+            }
+        }
+    }
+    deduped
+        .into_iter()
+        .map(|(slug, display, id, _)| (slug, display, id))
+        .collect()
 }
 
 /// The Epic account id of the login legendary currently holds.
@@ -1343,6 +1387,28 @@ fn all_field_strs(text: &str, key: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_login_means_one_menu_row() {
+        // A re-login of the same account used to land in a second file under an
+        // older naming rule; the menu must collapse them by id, newest first.
+        let dupes = vec![
+            ("playerone-8ef2".into(), "PlayerOne".into(), "id889".into(), 100),
+            ("playerone".into(), "PlayerOne".into(), "id889".into(), 200),
+            ("playertwo-9040".into(), "PlayerTwo".into(), "id7af".into(), 50),
+        ];
+        let out = dedupe_accounts(dupes);
+        assert_eq!(out.len(), 2, "same id collapses to one row");
+        assert_eq!(out[0].0, "playerone", "the newest file keeps the slug");
+        assert_eq!(out[0].1, "PlayerOne");
+        assert_eq!(out[1].0, "playertwo-9040");
+        // Files without an id cannot be collapsed; they stay one row each.
+        let blind = vec![
+            ("a".into(), "A".into(), String::new(), 1),
+            ("b".into(), "B".into(), String::new(), 2),
+        ];
+        assert_eq!(dedupe_accounts(blind).len(), 2);
+    }
 
     #[test]
     fn reads_sizes_out_of_legendary_info_json() {
