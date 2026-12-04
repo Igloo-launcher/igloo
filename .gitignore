@@ -8,3 +8,7 @@
 # OS noise
 .directory
 /dist/
+
+# Local dev notes, not part of the public repo
+/CLAUDE.md
+/talk.md
