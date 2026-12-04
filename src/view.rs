@@ -1155,19 +1155,22 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
         // window and left the option area below the tabs only a few cards tall.
         let h = (avail * 0.22).clamp(170.0, 250.0);
         let (band, _) = ui.allocate_exact_size(egui::vec2(avail, h), Sense::hover());
+        // The banner extends into the panel padding to sit flush with the top bar,
+        // but never under a notice banner: that overlapped it.
+        let top = if app.notice.is_some() { band.top() } else { band.top() - PAD_Y as f32 };
         let rect = egui::Rect::from_min_max(
-            egui::pos2(band.left() - PAD_X as f32, band.top() - PAD_Y as f32),
+            egui::pos2(band.left() - PAD_X as f32, top),
             egui::pos2(band.right() + PAD_X as f32, band.bottom()),
         );
         let img = tex.size_vec2();
         // Cover-fit: crop the overflowing side instead of stretching the artwork.
+        // The window anchors to the TOP of the image: game artwork puts its title
+        // in the upper third, and a centred crop was chopping it off (Rocket League).
         let scale = (rect.width() / img.x).max(rect.height() / img.y);
+        let crop_h = (rect.height() / (img.y * scale)).min(1.0);
         let uv = egui::Rect::from_center_size(
-            egui::pos2(0.5, 0.5),
-            egui::vec2(
-                (rect.width() / (img.x * scale)).min(1.0),
-                (rect.height() / (img.y * scale)).min(1.0),
-            ),
+            egui::pos2(0.5, (crop_h * 0.5).min(0.5)),
+            egui::vec2((rect.width() / (img.x * scale)).min(1.0), crop_h),
         );
         let p = ui.painter_at(rect);
         p.image(tex.id(), rect, uv, Color32::WHITE);
