@@ -77,6 +77,15 @@ pub enum EpicKind {
     NotInstalled,
 }
 
+/// How the Stores shelf is ordered. Size needs legendary's cached `disk` for each
+/// game; titles without a cached size fall to the bottom so they never jump around.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EpicSort {
+    NameAsc,
+    SizeDesc,
+    SizeAsc,
+}
+
 /// What a running download should be remembered as once it finishes.
 #[derive(Clone, Debug)]
 pub struct JobMeta {
@@ -127,6 +136,7 @@ pub struct App {
     pub tab: Tab,
     pub filter: Filter,
     pub epic_kind: EpicKind,
+    pub epic_sort: EpicSort,
     pub search: String,
     pub selected: Option<String>,
     pub bp_focus: usize,
@@ -285,6 +295,7 @@ impl App {
             tab: Tab::Overview,
             filter: Filter::All,
             epic_kind: EpicKind::All,
+            epic_sort: EpicSort::NameAsc,
             search: String::new(),
             selected,
             bp_focus: 0,

@@ -48,6 +48,9 @@ pub const SHIELD_CHECK: &str = "\u{e40c}";
 pub const LIGHTNING: &str = "\u{e2de}";
 pub const STOREFRONT: &str = "\u{e470}";
 pub const GRID_FOUR: &str = "\u{e296}";
+pub const SORT: &str = "\u{e098}";
+pub const SORT_ASC: &str = "\u{e444}";
+pub const SORT_DESC: &str = "\u{e446}";
 
 /// A per-store icon so filter menus and info rows do not all reuse the stack mark.
 pub fn store_icon(source: &str) -> &'static str {

@@ -1267,31 +1267,15 @@ fn library_detail(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         }
-        // Row 2: the internet state inline with the anti-cheat status (never
-        // stacked tightly).
-        let (wifi, wifi_colour) = if g.offline {
-            (ic::WIFI_SLASH, egui::Color32::from_rgb(190, 96, 96))
-        } else {
-            (ic::WIFI_HIGH, theme::HEAD)
-        };
-        let wifi_font = egui::FontId::proportional(15.0);
-        let ww = p
-            .layout_no_wrap(wifi.to_string(), wifi_font.clone(), wifi_colour)
-            .size()
-            .x;
-        p.text(
-            egui::pos2(left_edge - ww, row_ac),
-            egui::Align2::LEFT_BOTTOM,
-            wifi,
-            wifi_font,
-            wifi_colour,
-        );
+        // Row 2: the anti-cheat status alone - the internet state has its own
+        // toggle on the Launch & Isolation tab, so a corner wifi icon was just
+        // duplicating what the tab already shows and controls.
         if let Some(st) = db_status {
             let line = format!("Anti-cheat: {}", st.label());
             let font = egui::FontId::proportional(13.0);
             let w = p.layout_no_wrap(line.clone(), font.clone(), st.color()).size().x;
             p.text(
-                egui::pos2(left_edge - ww - 8.0 - w, row_ac),
+                egui::pos2(left_edge - w, row_ac),
                 egui::Align2::LEFT_BOTTOM,
                 line,
                 font,
@@ -3094,7 +3078,7 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
 
     // Search + counts.
     let needle = app.epic_filter.trim().to_lowercase();
-    let shown: Vec<crate::epic::EpicGame> = app
+    let mut shown: Vec<crate::epic::EpicGame> = app
         .epic_games
         .iter()
         .filter(|g| needle.is_empty() || g.title.to_lowercase().contains(&needle))
@@ -3104,6 +3088,39 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
         })
         .cloned()
         .collect();
+    // Sort. Size uses legendary's cached `disk` (install size in bytes): games
+    // without that cache fall to the bottom so untuned entries do not shuffle.
+    let size_of = |g: &crate::epic::EpicGame| -> u64 {
+        app.epic_info.get(&g.app_name).map(|i| i.disk).unwrap_or(0)
+    };
+    match app.epic_sort {
+        crate::app::EpicSort::NameAsc => {
+            shown.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+        }
+        crate::app::EpicSort::SizeDesc => {
+            shown.sort_by(|a, b| {
+                let (sa, sb) = (size_of(a), size_of(b));
+                // 0 (unknown) sinks to the bottom either way.
+                match (sa, sb) {
+                    (0, 0) => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
+                    (0, _) => std::cmp::Ordering::Greater,
+                    (_, 0) => std::cmp::Ordering::Less,
+                    (x, y) => y.cmp(&x),
+                }
+            });
+        }
+        crate::app::EpicSort::SizeAsc => {
+            shown.sort_by(|a, b| {
+                let (sa, sb) = (size_of(a), size_of(b));
+                match (sa, sb) {
+                    (0, 0) => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
+                    (0, _) => std::cmp::Ordering::Greater,
+                    (_, 0) => std::cmp::Ordering::Less,
+                    (x, y) => x.cmp(&y),
+                }
+            });
+        }
+    }
     let installed = app.epic_games.iter().filter(|g| g.installed).count();
     ui.horizontal(|ui| {
         let resp = ui.add_sized(
@@ -3153,6 +3170,35 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                 };
                 if ui.add_sized([ui.available_width(), 30.0], row).clicked() {
                     app.epic_kind = kind;
+                    ui.close();
+                }
+            }
+        });
+        // Sort. Name A-Z is the default; size uses legendary's cached disk size.
+        let cur_sort = app.epic_sort;
+        let (sort_icon, sort_label) = match cur_sort {
+            crate::app::EpicSort::NameAsc => (ic::SORT, "Name A-Z"),
+            crate::app::EpicSort::SizeDesc => (ic::SORT_DESC, "Size: largest"),
+            crate::app::EpicSort::SizeAsc => (ic::SORT_ASC, "Size: smallest"),
+        };
+        let sort_btn = ui
+            .add_sized([168.0, 32.0], secondary(&with(sort_icon, sort_label)))
+            .on_hover_text("Sort the shelf");
+        egui::Popup::menu(&sort_btn).show(|ui| {
+            ui.set_min_width(220.0);
+            for (sort, icon, text) in [
+                (crate::app::EpicSort::NameAsc, ic::SORT, "Name A-Z"),
+                (crate::app::EpicSort::SizeDesc, ic::SORT_DESC, "Size: largest first"),
+                (crate::app::EpicSort::SizeAsc, ic::SORT_ASC, "Size: smallest first"),
+            ] {
+                let selected = sort == cur_sort;
+                let row = if selected {
+                    theme::primary(&with(ic::CHECK, text))
+                } else {
+                    theme::secondary(&with(icon, text))
+                };
+                if ui.add_sized([ui.available_width(), 30.0], row).clicked() {
+                    app.epic_sort = sort;
                     ui.close();
                 }
             }
