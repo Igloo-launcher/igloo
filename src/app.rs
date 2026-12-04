@@ -2516,16 +2516,6 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
             });
         }
 
-        // Shot mode: the Epic page needs a selected game for its detail band to show.
-        if shot.step == 5 && self.epic_selected.is_none() {
-            self.epic_selected = self
-                .epic_games
-                .iter()
-                .find(|g| g.title.to_lowercase().contains("brotato"))
-                .or_else(|| self.epic_games.first())
-                .map(|g| g.app_name.clone());
-        }
-
         if shot.done.swap(false, std::sync::atomic::Ordering::SeqCst) {
             shot.step += 1;
             shot.sent = false;
@@ -2567,13 +2557,24 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
                 }
                 5 => {
                     self.page = Page::Epic;
-                    self.signin_open = true;
-        self.signin_frames = 0;
+                    // Do not open the sign-in dialog here: it is a real OS viewport
+                    // (show_viewport_immediate), which blocks the update loop until it is
+                    // closed, so the shot run would never reach page 06.
+                    self.signin_frames = 0;
                     // `legendary list-games` is a subprocess taking seconds; wait for the list.
                     shot.wait = 300;
                 }
                 7 => {
                     self.page = Page::Epic;
+                    // The install dialog works on the selected shelf game.
+                    if self.epic_selected.is_none() {
+                        self.epic_selected = self
+                            .epic_games
+                            .iter()
+                            .find(|g| g.title.to_lowercase().contains("brotato"))
+                            .or_else(|| self.epic_games.first())
+                            .map(|g| g.app_name.clone());
+                    }
                     // Drop the stand-in transfer from the previous step so the shelf is idle.
                     self.job = None;
                     self.job_meta = None;
