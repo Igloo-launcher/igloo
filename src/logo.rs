@@ -2,10 +2,12 @@
 //! triangle cut clean through as the doorway. One bold shape, so it still reads at
 //! 16 px, and the doorway says "launch a game" without adding a mascot or a second
 //! drawing to the tile. It is drawn as a vector silhouette (dome, base, one triangle)
-//! and rendered once at high resolution, so the outline stays crisp at every size.
+//! in VectorCraft (`vectorcraft-cli run` drives it headless: two paths united, the
+//! triangle subtracted with pathfinder, then a PNG export) and rendered once at
+//! 1024 px, so the outline stays crisp at every size.
 //!
 //! The drawing ships as one high resolution monochrome mask
-//! (`assets/icons/igloo-mark.png`, white ink on transparent, 782x415) rather than a
+//! (`assets/icons/igloo-mark.png`, white ink on transparent, 730x380) rather than a
 //! bag of polygons: it is the artwork the project actually uses, and every size the
 //! app needs - the 16 px menu icon up to the 256 px installed icon and the bar-sized
 //! texture - is resampled from that master with an area filter, so no size is a
@@ -18,8 +20,8 @@ use std::sync::OnceLock;
 /// White ink on transparent, trimmed to the drawing.
 const INK_PNG: &[u8] = include_bytes!("../assets/icons/igloo-mark.png");
 
-const SRC_W: u32 = 782;
-const SRC_H: u32 = 415;
+const SRC_W: u32 = 730;
+const SRC_H: u32 = 380;
 
 /// How much of the square the mark spans on the tile. The drawing is wide and low, so
 /// it can run close to the tile edges without looking cramped.
@@ -196,7 +198,7 @@ mod tests {
         let px = icon_rgba(size);
         // The triangle is a hole through the dome: its centre shows the pale tile,
         // while the dome above, the wall beside it and the base under it stay ink.
-        assert!(at_mark(&px, size, 0.50, 0.52) > 200, "the play triangle is a cut-out");
+        assert!(at_mark(&px, size, 0.50, 0.62) > 200, "the play triangle is a cut-out");
         assert!(at_mark(&px, size, 0.50, 0.15) < 80, "the dome above it is ink");
         assert!(at_mark(&px, size, 0.25, 0.30) < 80, "the dome beside it is ink");
         assert!(at_mark(&px, size, 0.06, 0.90) < 80, "the snow base is ink");
