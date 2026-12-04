@@ -23,13 +23,14 @@ pub struct ImportedGame {
 pub enum Source {
     Steam,
     Heroic,
+    Lutris,
     Faugus,
 }
 
 impl Source {
     /// Only the launchers actually installed on this machine, in menu order.
     pub fn installed() -> Vec<Source> {
-        [Source::Steam, Source::Heroic, Source::Faugus]
+        [Source::Steam, Source::Heroic, Source::Lutris, Source::Faugus]
             .into_iter()
             .filter(|s| s.is_present())
             .collect()
@@ -39,6 +40,7 @@ impl Source {
         match self {
             Source::Steam => "Steam",
             Source::Heroic => "Heroic",
+            Source::Lutris => "Lutris",
             Source::Faugus => "Faugus",
         }
     }
@@ -48,6 +50,7 @@ impl Source {
         match self {
             Source::Steam => !steam_roots().is_empty(),
             Source::Heroic => !heroic_roots().is_empty(),
+            Source::Lutris => lutris_db_file().is_some(),
             Source::Faugus => faugus_games_file().is_some(),
         }
     }
@@ -56,6 +59,7 @@ impl Source {
         match self {
             Source::Steam => discover_steam(),
             Source::Heroic => discover_heroic(),
+            Source::Lutris => discover_lutris(),
             Source::Faugus => discover_faugus(),
         }
     }
@@ -64,6 +68,7 @@ impl Source {
 pub fn discover_all() -> Vec<ImportedGame> {
     let mut out = discover_steam();
     out.extend(discover_heroic());
+    out.extend(discover_lutris());
     out.extend(discover_faugus());
     out
 }
@@ -731,9 +736,260 @@ fn parse_faugus_games(text: &str) -> Vec<ImportedGame> {
     out
 }
 
+// ---------- Lutris ----------
+
+/// Lutris keeps its real library in a SQLite database (`pga.db`); the per-game
+/// YAML files next to it only carry the launch details (exe, args, prefix).
+/// Lutris is often run as a Flatpak, so both data roots are probed.
+pub fn lutris_db_file() -> Option<PathBuf> {
+    let home = crate::paths::home();
+    [
+        home.join(".local/share/lutris/pga.db"),
+        home.join(".var/app/net.lutris.Lutris/data/lutris/pga.db"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
+fn lutris_config_dirs() -> Vec<PathBuf> {
+    let home = crate::paths::home();
+    vec![
+        home.join(".config/lutris/games"),
+        home.join(".var/app/net.lutris.Lutris/config/lutris/games"),
+    ]
+}
+
+pub fn discover_lutris() -> Vec<ImportedGame> {
+    let Some(path) = lutris_db_file() else {
+        return Vec::new();
+    };
+    let Ok(db) = crate::sqlite::Db::open(&path) else {
+        return Vec::new();
+    };
+    let Ok(games) = db.table("games") else {
+        return Vec::new();
+    };
+    parse_lutris_games(&games, &lutris_config_dirs())
+}
+
+/// One `section.key: value` map out of a small Lutris YAML config. Enough for
+/// the launch details; no YAML dependency, and no nested structures needed.
+fn parse_lutris_yaml(text: &str) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let mut section = String::new();
+    for line in text.lines() {
+        if line.trim_start().starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let indented = line.starts_with(' ') || line.starts_with('\t');
+        let body = line.trim();
+        let Some((key, value)) = body.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        if !indented {
+            section = key.to_string();
+            continue;
+        }
+        let value = value.trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+            .unwrap_or(value)
+            .to_string();
+        out.insert(format!("{section}.{key}"), value);
+    }
+    out
+}
+
+fn read_lutris_config(dirs: &[PathBuf], configpath: &str) -> std::collections::HashMap<String, String> {
+    if configpath.is_empty() {
+        return std::collections::HashMap::new();
+    }
+    for dir in dirs {
+        let path = dir.join(format!("{configpath}.yml"));
+        if let Ok(text) = std::fs::read_to_string(path) {
+            return parse_lutris_yaml(&text);
+        }
+    }
+    std::collections::HashMap::new()
+}
+
+/// Splits a command line the way Lutris stores it in `game.args` (single value,
+/// already space separated) - kept as-is so the caller adds it verbatim.
+fn parse_lutris_games(games: &crate::sqlite::Table, config_dirs: &[PathBuf]) -> Vec<ImportedGame> {
+    use crate::sqlite::Value;
+    let col = |name: &str| games.column(name);
+    let text = |row: &[Value], name: &str| -> String {
+        col(name)
+            .and_then(|i| row.get(i))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let number = |row: &[Value], name: &str| -> i64 {
+        col(name)
+            .and_then(|i| row.get(i))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0)
+    };
+
+    let mut out = Vec::new();
+    let mut seen = Vec::new();
+    let installed_col = col("installed");
+    for (index, row) in games.rows().iter().enumerate() {
+        // A schema without `installed` predates the flag; treat it as installed.
+        let installed = installed_col
+            .and_then(|i| row.get(i))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(1);
+        if number(row, "hidden") != 0 || installed == 0 {
+            continue;
+        }
+        let runner = text(row, "runner").to_lowercase();
+        let native = match runner.as_str() {
+            "wine" | "winesteam" => false,
+            "linux" => true,
+            // Emulators, ScummVM and store runners need their own launch path.
+            _ => continue,
+        };
+        let name = {
+            let name = text(row, "name");
+            if name.is_empty() {
+                continue;
+            }
+            name
+        };
+        let configpath = text(row, "configpath");
+        let cfg = read_lutris_config(config_dirs, &configpath);
+        // The database often has an empty `executable`; the YAML always has it.
+        let exe = [text(row, "executable"), cfg.get("game.exe").cloned().unwrap_or_default()]
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .find(|p| p.is_file());
+        let Some(exe) = exe else {
+            continue;
+        };
+        let prefix = ["game.prefix", "wine.prefix"]
+            .into_iter()
+            .filter_map(|key| cfg.get(key))
+            .map(PathBuf::from)
+            .find(|p| p.is_dir());
+        let args = cfg.get("game.args").cloned().unwrap_or_default().trim().to_string();
+        let id = games
+            .rowid(index)
+            .or_else(|| games.column("id").and_then(|i| row.get(i)).and_then(|v| v.as_i64()))
+            .unwrap_or(index as i64);
+        let source_key = format!("lutris:{id}");
+        if seen.contains(&source_key) {
+            continue;
+        }
+        seen.push(source_key.clone());
+        out.push(ImportedGame {
+            name,
+            exe,
+            native,
+            prefix,
+            args,
+            source: "Lutris".into(),
+            source_key,
+            steam_appid: None,
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_lutris_games_from_the_database_and_its_config() {
+        let dir = std::env::temp_dir().join(format!("igloo-lutris-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cfg_dir = dir.join("config");
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        let wine_exe = dir.join("Black Mesa/bms.exe");
+        std::fs::create_dir_all(wine_exe.parent().unwrap()).unwrap();
+        std::fs::write(&wine_exe, b"MZ").unwrap();
+        let native_exe = dir.join("native/run.sh");
+        std::fs::create_dir_all(native_exe.parent().unwrap()).unwrap();
+        std::fs::write(&native_exe, b"#!/bin/sh\n").unwrap();
+        let prefix = dir.join("prefix");
+        std::fs::create_dir_all(&prefix).unwrap();
+        // Wine entry: the databases's executable is empty, the YAML has it.
+        std::fs::write(
+            cfg_dir.join("black-mesa-1.yml"),
+            format!(
+                "game:\n  args: '-windowed'\n  exe: {}\n  prefix: {}\nsystem:\n  prefix_command: firejail --net=none\nwine:\n  version: GE-Proton11-7-x86_64\n",
+                wine_exe.display(),
+                prefix.display()
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            cfg_dir.join("native-game-2.yml"),
+            format!("game:\n  args: ''\n  exe: {}\n", native_exe.display()),
+        )
+        .unwrap();
+
+        let db_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/lutris.db");
+        let db = crate::sqlite::Db::open(&db_path).unwrap();
+        let games = db.table("games").unwrap();
+        let imported = parse_lutris_games(&games, &[cfg_dir]);
+
+        // Hidden and not-installed rows are dropped.
+        assert_eq!(imported.len(), 2);
+        let wine = imported.iter().find(|g| g.name == "Black mesa").unwrap();
+        assert!(!wine.native);
+        assert_eq!(wine.exe, wine_exe);
+        assert_eq!(wine.prefix.as_deref(), Some(prefix.as_path()));
+        assert_eq!(wine.args, "-windowed");
+        assert_eq!(wine.source, "Lutris");
+        assert_eq!(wine.source_key, "lutris:1");
+        // `linux` runner games are native and need no prefix.
+        let native = imported.iter().find(|g| g.name == "Native game").unwrap();
+        assert!(native.native);
+        assert!(native.prefix.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Reads the Lutris library that is actually installed on this machine.
+    #[test]
+    #[ignore]
+    fn reads_the_real_lutris_library() {
+        let db_path = lutris_db_file().expect("Lutris pga.db should exist on this host");
+        let db = crate::sqlite::Db::open(&db_path).expect("pga.db should open");
+        let games = db.table("games").expect("games table");
+        let imported = parse_lutris_games(&games, &lutris_config_dirs());
+        for g in &imported {
+            println!(
+                "{} | {} | {} | prefix={:?} | args={:?}",
+                g.name,
+                g.exe.display(),
+                if g.native { "native" } else { "proton" },
+                g.prefix.as_deref().map(|p| p.display().to_string()),
+                g.args
+            );
+        }
+        assert!(!games.rows().is_empty(), "the real database should have rows");
+        println!("Lutris: {} rows, {} importable", games.rows().len(), imported.len());
+    }
+
+    #[test]
+    fn lutris_yaml_reader_takes_only_top_level_keys() {
+        let cfg = parse_lutris_yaml(
+            "game:\n  exe: /games/a.exe\n  args: --fullscreen\nwine:\n  prefix: /prefixes/a\n  version: GE\n",
+        );
+        assert_eq!(cfg.get("game.exe").map(String::as_str), Some("/games/a.exe"));
+        assert_eq!(cfg.get("game.args").map(String::as_str), Some("--fullscreen"));
+        assert_eq!(cfg.get("wine.prefix").map(String::as_str), Some("/prefixes/a"));
+        assert!(cfg.get("wine").is_none());
+    }
 
     #[test]
     fn parses_faugus_games_json() {

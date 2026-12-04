@@ -627,6 +627,7 @@ fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                     Filter::Steam,
                     Filter::Epic,
                     Filter::Heroic,
+                    Filter::Lutris,
                     Filter::Faugus,
                     Filter::Manual,
                 ] {

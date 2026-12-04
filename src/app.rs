@@ -49,6 +49,7 @@ pub enum Filter {
     Steam,
     Epic,
     Heroic,
+    Lutris,
     Faugus,
     Manual,
 }
@@ -60,6 +61,7 @@ impl Filter {
             Filter::Steam => Some("Steam"),
             Filter::Epic => Some("Epic"),
             Filter::Heroic => Some("Heroic"),
+            Filter::Lutris => Some("Lutris"),
             Filter::Faugus => Some("Faugus"),
             Filter::Manual => Some("Manual"),
             _ => None,

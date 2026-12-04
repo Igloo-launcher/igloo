@@ -60,6 +60,8 @@ pub fn store_icon(source: &str) -> &'static str {
         ROCKET
     } else if source.eq_ignore_ascii_case("Heroic") {
         SHIELD_CHECK
+    } else if source.eq_ignore_ascii_case("Lutris") {
+        CONTROLLER
     } else if source.eq_ignore_ascii_case("Faugus") {
         PLAY
     } else if source.eq_ignore_ascii_case("Manual") {
@@ -240,6 +242,7 @@ pub fn win_decoded_96() -> Result<crate::png::Image, String> {
 pub const STEAM_PNG: &[u8] = include_bytes!("../assets/icons/steam.png");
 pub const EPIC_PNG: &[u8] = include_bytes!("../assets/icons/epic.png");
 pub const HEROIC_PNG: &[u8] = include_bytes!("../assets/icons/heroic.png");
+pub const LUTRIS_PNG: &[u8] = include_bytes!("../assets/icons/lutris.png");
 pub const FAUGUS_PNG: &[u8] = include_bytes!("../assets/icons/faugus.png");
 /// The real ProtonDB orbit mark, monochrome white like the other store marks.
 pub const PROTONDB_PNG: &[u8] = include_bytes!("../assets/icons/protondb.png");
@@ -249,6 +252,7 @@ pub const PROTONDB_PNG: &[u8] = include_bytes!("../assets/icons/protondb.png");
 pub const STEAM_PNG_96: &[u8] = include_bytes!("../assets/icons/steam-96.png");
 pub const EPIC_PNG_96: &[u8] = include_bytes!("../assets/icons/epic-96.png");
 pub const HEROIC_PNG_96: &[u8] = include_bytes!("../assets/icons/heroic-96.png");
+pub const LUTRIS_PNG_96: &[u8] = include_bytes!("../assets/icons/lutris-96.png");
 pub const FAUGUS_PNG_96: &[u8] = include_bytes!("../assets/icons/faugus-96.png");
 
 /// Decodes one of the embedded store marks once, by name ("Steam", "Epic", ...).
@@ -264,6 +268,8 @@ pub fn brand_decoded(name: &str, small: bool) -> Result<crate::png::Image, Strin
             ("Epic", true),
             ("Heroic", false),
             ("Heroic", true),
+            ("Lutris", false),
+            ("Lutris", true),
             ("Faugus", false),
             ("Faugus", true),
             ("ProtonDB", false),
@@ -275,6 +281,7 @@ pub fn brand_decoded(name: &str, small: bool) -> Result<crate::png::Image, Strin
                 "Steam" => (STEAM_PNG, STEAM_PNG_96),
                 "Epic" => (EPIC_PNG, EPIC_PNG_96),
                 "Heroic" => (HEROIC_PNG, HEROIC_PNG_96),
+                "Lutris" => (LUTRIS_PNG, LUTRIS_PNG_96),
                 "ProtonDB" => (PROTONDB_PNG, PROTONDB_PNG),
                 _ => (FAUGUS_PNG, FAUGUS_PNG_96),
             };
@@ -289,6 +296,8 @@ pub fn brand_decoded(name: &str, small: bool) -> Result<crate::png::Image, Strin
             "Epic"
         } else if name.eq_ignore_ascii_case("Heroic") {
             "Heroic"
+        } else if name.eq_ignore_ascii_case("Lutris") {
+            "Lutris"
         } else if name.eq_ignore_ascii_case("Faugus") {
             "Faugus"
         } else if name.eq_ignore_ascii_case("ProtonDB") {
@@ -354,7 +363,7 @@ mod brand_tests {
     /// Every embedded store mark decodes, is white-on-transparent only, and carries ink.
     #[test]
     fn store_marks_are_white_monochrome_with_ink() {
-        for name in ["Steam", "Epic", "Heroic", "Faugus", "ProtonDB"] {
+        for name in ["Steam", "Epic", "Heroic", "Lutris", "Faugus", "ProtonDB"] {
             let img = super::brand_decoded(name, false)
                 .unwrap_or_else(|e| panic!("{name} must decode: {e}"));
             let mut ink = 0usize;

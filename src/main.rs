@@ -23,6 +23,7 @@ mod png;
 mod proton_dl;
 mod runner;
 mod settings;
+mod sqlite;
 mod system;
 mod theme;
 mod tune;
