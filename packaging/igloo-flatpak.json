@@ -19,13 +19,14 @@
             "buildsystem": "simple",
             "build-commands": [
                 "install -Dm755 igloo /app/bin/igloo",
-                "install -Dm644 igloo.desktop /app/share/applications/gl.igloo.launcher.desktop",
+                "mkdir -p /app/share/applications && sed 's/^Icon=igloo$/Icon=gl.igloo.launcher/' igloo.desktop > /app/share/applications/gl.igloo.launcher.desktop",
                 "install -Dm644 igloo.png /app/share/icons/hicolor/256x256/apps/gl.igloo.launcher.png"
             ],
             "sources": [
                 {
                     "type": "file",
-                    "path": "../../target/release/igloo"
+                    "path": "igloo-bin",
+                    "dest-filename": "igloo"
                 },
                 {
                     "type": "file",
