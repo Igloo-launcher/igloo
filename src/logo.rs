@@ -1,4 +1,6 @@
-//! The Igloo mark: the app icon, an igloo dome with its block seams and arched door.
+//! The Igloo mark: the app icon, an igloo dome with its block seams and a doorway cut
+//! in the shape of a D-pad, so the mark says "games" without adding a mascot or a
+//! second drawing to the tile.
 //!
 //! The drawing ships as one high resolution monochrome mask
 //! (`assets/icons/igloo-mark.png`, white ink on transparent, 512x384) rather than a
@@ -183,12 +185,13 @@ mod tests {
     }
 
     #[test]
-    fn door_is_ink_and_a_panel_is_not() {
+    fn dpad_door_is_cut_out_and_a_panel_is_light() {
         let size = 256u32;
         let px = icon_rgba(size);
-        // The door sits centred at the bottom of the drawing; the panels above it
-        // are the light field.
-        assert!(at_mark(&px, size, 0.5, 0.88) < 80, "the door is dark");
+        // The doorway is cut as a D-pad: its centre shows the pale tile, and the
+        // door frame just outside the cross arms is ink.
+        assert!(at_mark(&px, size, 0.5, 0.88) > 200, "the D-pad centre is a cut-out");
+        assert!(at_mark(&px, size, 0.63, 0.85) < 80, "the door frame is ink");
         assert!(at_mark(&px, size, 0.428, 0.193) > 200, "a panel is light");
     }
 
