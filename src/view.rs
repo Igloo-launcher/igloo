@@ -3228,6 +3228,16 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                  downloads games your account already owns. Your existing login is reused.",
             )).wrap());
             ui.add_space(8.0);
+            // A Flatpak cannot execute the host's legendary (its interpreter and
+            // login live outside the runtime), so say that instead of offering an
+            // install that could never work.
+            if std::env::var_os("FLATPAK_ID").is_some() {
+                ui.add(egui::Label::new(small(
+                    "This Flatpak build cannot run legendary. Use the .deb or the AppImage \
+                     if you want to install and update Epic games from here.",
+                )).wrap());
+                return;
+            }
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(!running, primary(&with(ic::DOWNLOAD, "Install legendary")))

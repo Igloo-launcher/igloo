@@ -420,6 +420,14 @@ pub fn find(override_path: &str) -> Option<PathBuf> {
             return Some(p);
         }
     }
+    // Inside a Flatpak the host home is visible, so these paths can point at a
+    // legendary that cannot actually work: its interpreter and its config live
+    // outside the runtime, so every read stalls until the timeout and then
+    // fails. Refuse them there instead of spinning for three minutes; a
+    // legendary installed inside the sandbox still resolves through PATH above.
+    if std::env::var_os("FLATPAK_ID").is_some() {
+        return None;
+    }
     let home = crate::paths::home();
     [
         home.join(".local/bin/legendary"),
