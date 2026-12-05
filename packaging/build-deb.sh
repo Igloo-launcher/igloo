@@ -7,8 +7,7 @@ root="dist/debroot"
 rm -rf "$root"
 mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/icons/hicolor/256x256/apps"
 cp target/release/igloo "$root/usr/bin/igloo"
-# Icons: reuse the ones --install already wrote (written by the same icon_rgba code).
-cp ~/.local/share/icons/hicolor/256x256/apps/igloo.png "$root/usr/share/icons/hicolor/256x256/apps/" 2>/dev/null || true
+cp packaging/igloo.png "$root/usr/share/icons/hicolor/256x256/apps/igloo.png"
 cat > "$root/usr/share/applications/igloo.desktop" <<DESK
 [Desktop Entry]
 Type=Application

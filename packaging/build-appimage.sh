@@ -8,8 +8,8 @@ tool="dist/appimagetool-x86_64.AppImage"
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/icons/hicolor/256x256/apps" "$appdir/usr/share/applications"
 cp target/release/igloo "$appdir/usr/bin/igloo"
-cp ~/.local/share/icons/hicolor/256x256/apps/igloo.png "$appdir/usr/share/icons/hicolor/256x256/apps/" 2>/dev/null || true
-cp ~/.local/share/icons/hicolor/256x256/apps/igloo.png "$appdir/igloo.png" 2>/dev/null || true
+cp packaging/igloo.png "$appdir/usr/share/icons/hicolor/256x256/apps/igloo.png"
+cp packaging/igloo.png "$appdir/igloo.png"
 cat > "$appdir/usr/share/applications/igloo.desktop" <<DESK
 [Desktop Entry]
 Type=Application
