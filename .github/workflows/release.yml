@@ -94,7 +94,7 @@ jobs:
           git tag -l --format='%(contents:body)' "$TAG" > notes.txt
           mv built/flatpak/Igloo_v*.flatpak "built/flatpak/Igloo_${TAG#v}_x86_64.flatpak"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "Igloo ${TAG#v}" --notes-file notes.txt
+            gh release edit "$TAG" --title "Igloo ${TAG#v}" --notes-file notes.txt --draft=false --latest
           else
             gh release create "$TAG" --title "Igloo ${TAG#v}" --notes-file notes.txt
           fi
