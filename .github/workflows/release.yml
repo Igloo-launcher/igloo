@@ -1,7 +1,8 @@
 name: Release
 
-# Builds and tests on every push and pull request; pushing a v* tag also
-# packages the .deb and AppImage and attaches them to that tag's release.
+# Builds and tests on every push and pull request. Pushing a v* tag also
+# packages the .deb, AppImage and Flatpak and publishes them as that tag's
+# release; the release notes are the annotated tag's message.
 on:
   push:
     branches: [main]
@@ -33,12 +34,71 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: ./packaging/build-release.sh
 
-      - name: Publish release
+      - name: Keep packages for the next jobs
         if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            dist/igloo_*.deb
+            dist/Igloo_*.AppImage
+            target/release/igloo
+
+  flatpak:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: built
+
+      # The manifest packages the already-built, path-stripped binary.
+      - name: Stage the binary
+        run: cp built/target/release/igloo packaging/igloo-bin
+
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: Igloo_${{ github.ref_name }}_x86_64.flatpak
+          manifest-path: packaging/igloo-flatpak.json
+          upload-artifact: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: Igloo_*.flatpak
+
+  publish:
+    needs: [build, flatpak]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --title "Igloo ${TAG#v}" --notes "Install with \`sudo apt install ./igloo_${TAG#v}_amd64.deb\`, or make the AppImage executable and run it."
-          gh release upload "$TAG" dist/igloo_*.deb dist/Igloo_*.AppImage --clobber
+          # checkout turns annotated tags into lightweight ones; fetch the real tag.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git tag -l --format='%(contents:body)' "$TAG" > notes.txt
+          mv built/flatpak/Igloo_v*.flatpak "built/flatpak/Igloo_${TAG#v}_x86_64.flatpak"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Igloo ${TAG#v}" --notes-file notes.txt
+          else
+            gh release create "$TAG" --title "Igloo ${TAG#v}" --notes-file notes.txt
+          fi
+          gh release upload "$TAG" --clobber \
+            built/packages/dist/igloo_*.deb \
+            built/packages/dist/Igloo_*.AppImage \
+            built/flatpak/Igloo_*.flatpak
