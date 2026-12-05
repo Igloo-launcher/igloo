@@ -21,6 +21,12 @@ Igloo finds the games you already have installed through Steam, Heroic, Lutris a
 - Big Picture. A cover grid you can drive with a keyboard or a controller. Arrows or WASD to move, Enter to play, F10 to leave.
 - Linux game info. ProtonDB rating and AreWeAntiCheatYet status on each game page, so you know what works before you launch it.
 
+## Status
+
+This is a 0.1.0 hobby project. It was built quickly, with AI coding tools doing a lot of the
+writing and a human reviewing and testing the result. Expect rough edges, and please open an
+issue when something is wrong.
+
 ## Install
 
 Download a package from the [latest release](../../releases/latest).
