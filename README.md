@@ -61,6 +61,8 @@ The binary loads the windowing libraries at runtime, so a small system or a manu
 
 `pciutils` (the `lspci` command) is how the graphics card is named. Without it the launcher still runs, but the Overview card reads "Unknown" for the GPU.
 
+The AppImage needs FUSE to mount itself. Most distributions ship it; on Fedora install `fuse` (`sudo dnf install fuse`) first.
+
 ## Building
 
 ```sh
