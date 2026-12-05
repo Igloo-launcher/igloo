@@ -31,6 +31,10 @@ Usage: igloo --cli <command> [options]
 
 /// Entry point. Returns the process exit code.
 pub fn run(args: &[String]) -> i32 {
+    // Rust ignores SIGPIPE, so writing into a closed pipe (`igloo --cli list | head`)
+    // turns into a panic. A command line tool should just stop quietly instead.
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
+
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
     let rest = if args.is_empty() { args } else { &args[1..] };
     let result = match cmd {
