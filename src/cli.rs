@@ -24,6 +24,8 @@ Usage: igloo --cli <command> [options]
   import [source] [--dry-run]  Import from steam, heroic, lutris, faugus or all
   stores [--json]              Your Epic library, when legendary is signed in
   downloads                    Completed downloads and the queue
+  shortcut list                Per-game start menu entries
+  shortcut add|remove <game>   Add or remove one
 
 <game> is an id from `list`, a full name, or any unique part of a name.
 `play` prints the game's output and waits; `--detach` returns at once.
@@ -53,6 +55,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         "tune" => cmd_tune(rest),
         "import" => cmd_import(rest),
+        "shortcut" | "shortcuts" => cmd_shortcut(rest),
         "stores" | "epic" => cmd_stores(rest),
         "downloads" => cmd_downloads(),
         other => Err(format!("Unknown command \"{other}\". Try `igloo --cli help`.")),
@@ -566,6 +569,61 @@ fn cmd_import(args: &[String]) -> Result<(), String> {
         println!("\nImported {} game(s) from {which}.", added.len());
     }
     Ok(())
+}
+
+fn cmd_shortcut(args: &[String]) -> Result<(), String> {
+    let action = words(args).first().copied().unwrap_or("list");
+    let lib = Library::load();
+    match action {
+        "list" => {
+            let rows: Vec<Vec<String>> = lib
+                .games
+                .iter()
+                .filter(|g| crate::desktop::game_shortcut_exists(&g.id))
+                .map(|g| {
+                    vec![
+                        g.id.clone(),
+                        g.name.clone(),
+                        crate::desktop::game_desktop_file(&g.id).display().to_string(),
+                    ]
+                })
+                .collect();
+            if rows.is_empty() {
+                println!("No per-game start menu entries.");
+                return Ok(());
+            }
+            table(&["ID", "NAME", "FILE"], rows);
+            Ok(())
+        }
+        "add" => {
+            let needle = words(args).get(1).copied().unwrap_or("");
+            if needle.is_empty() {
+                return Err("Usage: igloo --cli shortcut add <game>".into());
+            }
+            let g = lib.games[resolve(&lib, needle)?].clone();
+            crate::desktop::install_game_shortcut(&g.name, &g.id)?;
+            println!("Added a start menu entry for {}.", g.name);
+            println!("  {}", crate::desktop::game_desktop_file(&g.id).display());
+            Ok(())
+        }
+        "remove" => {
+            let needle = words(args).get(1).copied().unwrap_or("");
+            if needle.is_empty() {
+                return Err("Usage: igloo --cli shortcut remove <game>".into());
+            }
+            let g = lib.games[resolve(&lib, needle)?].clone();
+            if !crate::desktop::game_shortcut_exists(&g.id) {
+                println!("{} has no start menu entry.", g.name);
+                return Ok(());
+            }
+            crate::desktop::remove_game_shortcut(&g.id)?;
+            println!("Removed the start menu entry for {}.", g.name);
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown shortcut action \"{other}\". Use list, add or remove."
+        )),
+    }
 }
 
 fn cmd_stores(args: &[String]) -> Result<(), String> {

@@ -286,16 +286,18 @@ pub fn install_game_shortcut(name: &str, id: &str) -> Result<(), String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     // Prefer the game's own cached icon (the same one the sidebar uses); fall
     // back to Igloo's icon when there is none.
-    let slug_id = crate::paths::slug(id);
+    // Library ids are already slugs. Running them through `slug()` again would
+    // append a second hash ("brotato-9e6c" -> "brotato-9e6c-8e22"), and `--launch`
+    // then failed with "No game with id". Use the id verbatim.
     let game_icon = crate::art::icon_cached_path(&id);
     let icon_name = if game_icon.is_file() {
         let icon_dir = data_home().join("icons/hicolor/256x256/apps");
         std::fs::create_dir_all(&icon_dir)
             .map_err(|e| format!("Could not create {}: {e}", icon_dir.display()))?;
-        let target = icon_dir.join(format!("{APP_ID}-game-{slug_id}.png"));
+        let target = icon_dir.join(format!("{}.png", game_icon_name(id)));
         std::fs::copy(&game_icon, &target)
             .map_err(|e| format!("Could not copy the game icon: {e}"))?;
-        format!("{APP_ID}-game-{slug_id}")
+        game_icon_name(id)
     } else {
         APP_ID.to_string()
     };
@@ -317,7 +319,7 @@ pub fn install_game_shortcut(name: &str, id: &str) -> Result<(), String> {
         exec = exec.display(),
         icon_name = icon_name,
         name = safe_name,
-        id = crate::paths::slug(id),
+        id = id,
     );
     crate::paths::write_atomic(&game_desktop_file(id), entry.as_bytes())
         .map_err(|e| format!("Could not write the shortcut: {e}"))?;
@@ -326,15 +328,27 @@ pub fn install_game_shortcut(name: &str, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Icon file/theme name for a game's shortcut. Library ids are already slugs, so
+/// this must not run them through `slug()` again (that appended a second hash and
+/// produced an id `--launch` could not find).
+pub fn game_icon_name(id: &str) -> String {
+    format!("{APP_ID}-game-{id}")
+}
+
 pub fn remove_game_shortcut(id: &str) -> Result<(), String> {
     let path = game_desktop_file(id);
     if path.is_file() {
         std::fs::remove_file(&path).map_err(|e| format!("Could not remove the shortcut: {e}"))?;
-        let slug_id = crate::paths::slug(id);
         let icon_path = data_home()
             .join("icons/hicolor/256x256/apps")
-            .join(format!("{APP_ID}-game-{slug_id}.png"));
+            .join(format!("{APP_ID}-game-{id}.png"));
         let _ = std::fs::remove_file(&icon_path);
+        // Older builds named the icon with a doubly-slugged id; clear that too so
+        // an upgraded install does not keep an orphan PNG around.
+        let legacy = data_home()
+            .join("icons/hicolor/256x256/apps")
+            .join(format!("{APP_ID}-game-{}.png", crate::paths::slug(id)));
+        let _ = std::fs::remove_file(legacy);
         refresh_caches();
     }
     Ok(())
@@ -406,6 +420,18 @@ fn same_file(a: &Path, b: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_names_use_the_library_id_as_is() {
+        // Regression: slug() appends a hash, so slugging an id that already is a
+        // slug produced "brotato-9e6c-8e22" and the start menu entry failed with
+        // "No game with id ...".
+        assert_eq!(game_icon_name("brotato-9e6c"), "igloo-game-brotato-9e6c");
+        assert_eq!(
+            game_desktop_file("brotato-9e6c").file_name().unwrap(),
+            "igloo-game-brotato-9e6c.desktop"
+        );
+    }
 
     // One test (not two) so the process-global XDG_DATA_HOME override is set and cleared
     // exactly once, with no parallel race against another test reading the same var.

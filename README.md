@@ -73,6 +73,8 @@ igloo --cli info elden-ring   # exe, prefix, args, isolation, log path
 igloo --cli play "ELDEN RING" # starts it with tuning and isolation applied
 igloo --cli running           # what is running now
 igloo --cli stop elden-ring
+igloo --cli shortcut add "ELDEN RING"   # start menu entry for one game
+igloo --cli shortcut remove elden-ring
 ```
 
 `igloo --cli help` lists the rest: `search`, `tune` (`--all` for every game), `import` (`steam`, `heroic`, `lutris`, `faugus` or `all`, with `--dry-run`) and `stores` for your Epic shelf. `play` prints the game's output and waits for it, while `play --detach` returns immediately and leaves the game running. `list` and `info` accept `--json` for scripting. None of these open a window.
