@@ -6,6 +6,7 @@
 mod anticheat;
 mod app;
 mod art;
+mod cli;
 mod desktop;
 mod dialogs;
 mod epic;
@@ -33,6 +34,13 @@ mod view;
 use eframe::egui;
 
 fn main() -> eframe::Result<()> {
+    // `igloo --cli <command>`: everything below this point starts a window, so the
+    // headless commands are handled first and never touch the display.
+    let argv: Vec<String> = std::env::args().collect();
+    if let Some(i) = argv.iter().position(|a| a == "--cli") {
+        std::process::exit(cli::run(&argv[i + 1..]));
+    }
+
     // Work around an X11 XIM freeze in winit/egui by stashing XMODIFIERS before initializing
     // the window, then restoring it for child game/dialog processes.
     if let Some(v) = std::env::var_os("XMODIFIERS") {
@@ -63,6 +71,11 @@ fn main() -> eframe::Result<()> {
                 std::process::exit(1);
             }
         };
+    }
+
+    if std::env::args().any(|a| a == "--help" || a == "-h") {
+        print!("{}", cli::HELP);
+        return Ok(());
     }
 
     if std::env::args().any(|a| a == "--version") {

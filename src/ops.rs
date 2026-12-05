@@ -139,7 +139,55 @@ pub fn effective_lsfg_dll(settings: &Settings) -> Option<PathBuf> {
     crate::lsfg::find_dll()
 }
 
+/// Where a running game records its process group, so `igloo --cli stop` can find
+/// it from a different process (and `running` can tell what is alive).
+pub fn run_file(id: &str) -> std::path::PathBuf {
+    crate::paths::data_root().join("run").join(format!("{id}.pid"))
+}
+
 pub fn launch_game(
+    job: Shared,
+    game: Game,
+    settings: Settings,
+    sys: SystemInfo,
+    runners: Vec<Runner>,
+) -> Result<u64, String> {
+    // `jobs::run` records the child's process group once it has spawned, but it
+    // then blocks until the game exits. Watch for that group from a helper thread
+    // so a `stop` from another terminal knows what to signal.
+    let file = run_file(&game.id);
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let job = job.clone();
+        let cancel = cancel.clone();
+        let file = file.clone();
+        std::thread::spawn(move || {
+            for _ in 0..1200 {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                if let Some(pgid) = job.lock().unwrap().pgid {
+                    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                        break;
+                    }
+                    if let Some(dir) = file.parent() {
+                        let _ = std::fs::create_dir_all(dir);
+                    }
+                    let _ = crate::paths::write_atomic(&file, format!("{pgid}").as_bytes());
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+        });
+    }
+
+    let result = launch_game_inner(job, game, settings, sys, runners);
+    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = std::fs::remove_file(&file);
+    result
+}
+
+fn launch_game_inner(
     job: Shared,
     game: Game,
     settings: Settings,

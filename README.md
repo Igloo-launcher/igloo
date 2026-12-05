@@ -63,6 +63,20 @@ The binary loads the windowing libraries at runtime, so a small system or a manu
 
 The AppImage needs FUSE to mount itself. Most distributions ship it; on Fedora install `fuse` (`sudo dnf install fuse`) first.
 
+## Command line
+
+Everything the window does can also be driven headless, over SSH or from a script:
+
+```sh
+igloo --cli list              # id, name, store, type, playtime
+igloo --cli info elden-ring   # exe, prefix, args, isolation, log path
+igloo --cli play "ELDEN RING" # starts it with tuning and isolation applied
+igloo --cli running           # what is running now
+igloo --cli stop elden-ring
+```
+
+`igloo --cli help` lists the rest: `search`, `tune` (`--all` for every game), `import` (`steam`, `heroic`, `lutris`, `faugus` or `all`, with `--dry-run`) and `stores` for your Epic shelf. `play` prints the game's output and waits for it, while `play --detach` returns immediately and leaves the game running. `list` and `info` accept `--json` for scripting. None of these open a window.
+
 ## Building
 
 ```sh
