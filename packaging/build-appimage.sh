@@ -30,7 +30,7 @@ cp packaging/appdir-apprun.sh "$appdir/AppRun"
 chmod +x "$appdir/AppRun"
 mkdir -p dist
 [ -f "$tool" ] || curl -sSfL --max-time 120 -o "$tool" \
-  "https://github.com/AppImage/AppImageKit/releases/latest/download/appimagetool-x86_64.AppImage"
+  "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 chmod +x "$tool"
 # No fuse? Extract instead of mounting.
 if "$tool" --version >/dev/null 2>&1; then
