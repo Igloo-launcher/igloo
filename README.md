@@ -59,6 +59,8 @@ A 64-bit Linux desktop on X11 or Wayland. Everything else is optional: `bubblewr
 
 The binary loads the windowing libraries at runtime, so a small system or a manual AppImage needs the usual X11 client packages: `libx11-6`, `libxcursor1`, `libxrandr2`, `libxi6`, `libxinerama1`, `libxrender1`, `libxkbcommon0`, `libxkbcommon-x11-0`, `libwayland-client0`, `libegl1`, `libgl1`. The deb lists all of them as dependencies, so only AppImage and source builds on minimal systems have to care.
 
+`pciutils` (the `lspci` command) is how the graphics card is named. Without it the launcher still runs, but the Overview card reads "Unknown" for the GPU.
+
 ## Building
 
 ```sh

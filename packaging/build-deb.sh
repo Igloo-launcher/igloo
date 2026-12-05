@@ -33,7 +33,7 @@ Section: games
 Priority: optional
 Architecture: amd64
 Maintainer: Igloo Launcher <364635034+Igloo-launcher@users.noreply.github.com>
-Depends: libc6 (>= 2.35), libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxinerama1, libxrender1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libegl1, libgl1
+Depends: libc6 (>= 2.35), libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxinerama1, libxrender1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libegl1, libgl1, pciutils
 Description: Igloo, a fast, bloat-free native Linux game launcher
  Hardware-aware tuning, per-game internet isolation, Epic Games support
  through legendary, Proton/Wine via umu-run, lsfg-vk frame generation and
