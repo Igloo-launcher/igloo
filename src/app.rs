@@ -285,8 +285,8 @@ pub struct ShotState {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         crate::theme::apply(&cc.egui_ctx);
-        let s = Settings::load();
-        let lib = Library::load();
+        let (s, settings_problem) = Settings::load_checked();
+        let (lib, library_problem) = Library::load_checked();
         let selected = s
             .selected_game
             .clone()
@@ -391,6 +391,9 @@ impl App {
                 done: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             }),
         };
+        if let Some(msg) = library_problem.or(settings_problem) {
+            app.notify(msg, true);
+        }
         app.refresh_discovery(&cc.egui_ctx);
         app
     }

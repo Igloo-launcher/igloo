@@ -4,7 +4,7 @@ use crate::optiscaler::ProxyDll;
 use crate::runner::Method;
 use crate::system::SystemInfo;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -245,11 +245,12 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load() -> Self {
-        let path = crate::paths::settings_file();
-        std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+        Self::load_checked().0
+    }
+
+    /// Like `load`, plus a message when the file existed but could not be read.
+    pub fn load_checked() -> (Self, Option<String>) {
+        load_json(&crate::paths::settings_file())
     }
 
     pub fn save(&self) {
@@ -311,14 +312,15 @@ pub struct Library {
 
 impl Library {
     pub fn load() -> Self {
-        let path = crate::paths::library_file();
-        let mut lib: Library = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+        Self::load_checked().0
+    }
+
+    /// Like `load`, plus a message when the file existed but could not be read.
+    pub fn load_checked() -> (Self, Option<String>) {
+        let (mut lib, problem): (Library, _) = load_json(&crate::paths::library_file());
         lib.dedup_exes();
         lib.drop_steam_tools();
-        lib
+        (lib, problem)
     }
 
     /// Two entries pointing at the same program are one game: a store import and an
@@ -376,9 +378,64 @@ impl Library {
     }
 }
 
+/// Reads a JSON file. A missing file is a normal first run. A file that exists but
+/// does not parse is renamed to `<name>.broken-<unix time>` before the defaults are
+/// returned, so the next save cannot overwrite the user's data, and the returned
+/// message says where it went.
+fn load_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> (T, Option<String>) {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (T::default(), None),
+        Err(e) => {
+            let msg = format!("Could not read {}: {e}", path.display());
+            eprintln!("{msg}");
+            return (T::default(), Some(msg));
+        }
+    };
+    match serde_json::from_str(&text) {
+        Ok(v) => (v, None),
+        Err(e) => {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let backup = path.with_file_name(format!("{name}.broken-{secs}"));
+            let msg = match std::fs::rename(path, &backup) {
+                Ok(()) => format!(
+                    "{name} could not be read ({e}). It was kept beside it as {name}.broken-{secs} and Igloo started with defaults."
+                ),
+                Err(re) => format!("{name} could not be read ({e}) and could not be set aside ({re})."),
+            };
+            eprintln!("{msg}");
+            (T::default(), Some(msg))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_json_is_set_aside_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("igloo-broken-json-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("games.json");
+        std::fs::write(&path, "{\"games\": [ oops").unwrap();
+        let (lib, problem): (Library, _) = load_json(&path);
+        assert!(lib.games.is_empty());
+        assert!(problem.is_some());
+        assert!(!path.exists(), "the broken file must be moved out of the way");
+        let kept: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read_to_string(kept[0].path()).unwrap(), "{\"games\": [ oops");
+        // A missing file is a normal first run, not a problem.
+        let (_, none): (Library, _) = load_json(&dir.join("absent.json"));
+        assert!(none.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn unique_id_avoids_collisions() {
