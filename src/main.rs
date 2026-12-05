@@ -147,9 +147,35 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
-    eframe::run_native(
+    let result = eframe::run_native(
         "Igloo",
         options,
         Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
-    )
+    );
+    if let Err(e) = &result {
+        retry_with_mesa(e);
+    }
+    result
+}
+
+/// OpenGL setup can fail when the GPU driver's user-space libraries do not
+/// match the loaded kernel module: a Flatpak whose runtime has no GL extension
+/// for the host's NVIDIA version, or a host driver updated but not reloaded.
+/// The window then never opens. Restart once with libglvnd pointed at Mesa,
+/// which always ships in the runtime and on the host, so the app still comes
+/// up (on llvmpipe at worst) instead of exiting with a glutin error.
+fn retry_with_mesa(err: &eframe::Error) {
+    use std::os::unix::process::CommandExt;
+    const MARK: &str = "IGLOO_GL_FALLBACK";
+    if std::env::var_os(MARK).is_some() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    eprintln!("OpenGL setup failed ({err}); retrying with the Mesa driver.");
+    let failed = std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .env(MARK, "1")
+        .env("__GLX_VENDOR_LIBRARY_NAME", "mesa")
+        .exec();
+    eprintln!("Could not restart with Mesa: {failed}");
 }
