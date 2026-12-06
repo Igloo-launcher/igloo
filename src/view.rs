@@ -2810,11 +2810,24 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                         );
                                     }
                                     _ => {
-                                        ui.add(egui::Label::new(small(
-                                            "Owned on Epic Games. Installing uses legendary with the \
-                                             login already on this PC. Nothing is bought here, and \
-                                             no files move until you press Install.",
-                                        )).wrap());
+                                        // A title Epic hands to another launcher cannot be
+                                        // installed here, so do not tell the reader to press
+                                        // an Install button that is disabled.
+                                        let copy = if let Some(launcher) =
+                                            info.as_ref().and_then(|i| i.external.clone())
+                                        {
+                                            format!(
+                                                "Owned on Epic Games. Epic installs this one \
+                                                 through {launcher}, so use that launcher to \
+                                                 download it."
+                                            )
+                                        } else {
+                                            "Owned on Epic Games. Installing uses legendary with \
+                                             the login already on this PC. Nothing is bought here, \
+                                             and no files move until you press Install."
+                                                .to_string()
+                                        };
+                                        ui.add(egui::Label::new(small(copy)).wrap());
                                     }
                                 }
 
@@ -2845,6 +2858,18 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                         .size(13.0)
                                         .color(theme::MUTED),
                                 );
+                                if let Some(launcher) =
+                                    info.as_ref().and_then(|i| i.external.clone())
+                                {
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "Epic hands this install to {launcher}, so Igloo cannot download it."
+                                        ))
+                                        .size(13.0)
+                                        .color(theme::MUTED),
+                                    );
+                                }
                                 if busy {
                                     let secs = app
                                         .job
@@ -2952,12 +2977,39 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                         {
                                             move_ask = Some(g.app_name.clone());
                                         }
-                                    } else if ui
-                                        .add(primary(&with(ic::DOWNLOAD, "Install")))
-                                        .on_hover_text("Pick the folder and Wine prefix first.")
-                                        .clicked()
+                                    } else if let Some(launcher) =
+                                        info.as_ref().and_then(|i| i.external.clone())
                                     {
-                                        ask = Some(g.app_name.clone());
+                                        // legendary refuses these outright ("has to be
+                                        // installed via a third-party store"), and it exits 0
+                                        // while doing so, so the button must not offer it.
+                                        ui.add_enabled(
+                                            false,
+                                            primary(&with(ic::DOWNLOAD, "Install")),
+                                        )
+                                        .on_disabled_hover_text(format!(
+                                            "Epic installs this game through {launcher}."
+                                        ));
+                                    } else {
+                                        if ui
+                                            .add(primary(&with(ic::DOWNLOAD, "Install")))
+                                            .on_hover_text("Pick the folder and Wine prefix first.")
+                                            .clicked()
+                                        {
+                                            ask = Some(g.app_name.clone());
+                                        }
+                                        if ui
+                                            .add(secondary(&with(ic::CLOCK, "Add to queue")))
+                                            .on_hover_text(
+                                                "Line it up on the Downloads page without downloading now.",
+                                            )
+                                            .clicked()
+                                        {
+                                            app.queue_install(
+                                                &g.app_name,
+                                                if g.native { "Linux" } else { "Windows" },
+                                            );
+                                        }
                                     }
                                 });
                             });

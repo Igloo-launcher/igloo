@@ -153,6 +153,10 @@ pub struct GameInfo {
     pub disk: u64,
     /// Build the store would install right now.
     pub version: String,
+    /// Set when Epic hands the install to another launcher (Dragon Age through The EA App,
+    /// Ubisoft titles through Ubisoft Connect). legendary refuses those, so the UI must
+    /// not offer Install for them.
+    pub external: Option<String>,
 }
 
 /// Ask legendary for one game's sizes. Slow-ish (a store round trip), so callers run it on a thread.
@@ -192,6 +196,12 @@ fn parse_game_info(text: &str) -> Result<GameInfo, String> {
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string(),
+        external: doc
+            .get("game")
+            .and_then(|g| g.get("external_activation"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.trim().to_string()),
     })
 }
 
@@ -1438,6 +1448,14 @@ mod tests {
         assert_eq!(info.download, 2_679_101_356);
         assert_eq!(info.disk, 4_564_335_250);
         assert_eq!(info.version, "1178");
+        assert_eq!(info.external, None, "a normal game installs through legendary");
+        // Shape from a real `legendary info verdi --json` (Dragon Age: Inquisition).
+        let ea = r#"{"game": {"version": "v01.00", "external_activation": "The EA App"},
+            "manifest": {"disk_size": 1, "download_size": 1}}"#;
+        assert_eq!(
+            parse_game_info(ea).unwrap().external.as_deref(),
+            Some("The EA App")
+        );
         assert!(parse_game_info("{}").is_err(), "no manifest means no answer");
         assert!(parse_game_info("not json").is_err());
     }

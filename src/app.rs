@@ -1467,6 +1467,37 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
         self.start_job(id, format!("Updating {title}"), cmd, ctx);
     }
 
+    /// Puts an install in the download queue without starting it, so several games can be
+    /// lined up and the Downloads page decides when each one runs.
+    pub fn queue_install(&mut self, app_name: &str, platform: &str) {
+        let title = self
+            .epic_title(app_name)
+            .unwrap_or_else(|| app_name.to_string());
+        if self
+            .lib
+            .queue
+            .iter()
+            .any(|q| q.store == "Epic Games" && q.app_name == app_name)
+        {
+            self.notify(format!("{title} is already in the download queue."), false);
+            return;
+        }
+        self.lib.queue.push(crate::settings::Download {
+            title: title.clone(),
+            store: "Epic Games".into(),
+            kind: "Install".into(),
+            added: crate::paths::now_secs(),
+            app_name: app_name.to_string(),
+            platform: platform.to_string(),
+            ..Default::default()
+        });
+        self.lib.save();
+        self.notify(
+            format!("{title} was added to the download queue."),
+            false,
+        );
+    }
+
     /// Puts an available update in the download queue. It stays there until the user presses
     /// Start on the Downloads page, or it begins immediately when `auto_start_downloads` is on.
     pub fn enqueue_update(&mut self, app_name: &str, ctx: &egui::Context) {
@@ -1522,6 +1553,10 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
             return;
         }
         if entry.kind == "Install" {
+            // The queue remembers which build was picked when it was added.
+            if !entry.platform.is_empty() {
+                self.epic_pending_platform = entry.platform.clone();
+            }
             self.epic_download(app_name, ctx);
         } else {
             self.epic_update(app_name, ctx);
@@ -2034,7 +2069,29 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
         if let Some(rx) = &self.job_result_rx {
             if let Ok((id, res)) = rx.try_recv() {
                 self.job_result_rx = None;
-                let succeeded = res.is_ok();
+                // An exit code of 0 is not proof that legendary did the job: for a title it
+                // refuses (one that has to go through another launcher) it prints
+                // `[cli] ERROR: ...` and still exits cleanly. Trust its own error line.
+                let printed_error = if res.is_ok() {
+                    self.job
+                        .as_ref()
+                        .filter(|(jid, _)| jid == &id)
+                        .and_then(|(_, j)| {
+                            legend_printed_error(id.starts_with("epic:"), &j.lock().unwrap().log)
+                        })
+                } else {
+                    None
+                };
+                let succeeded = res.is_ok() && printed_error.is_none();
+                if let Some(err) = &printed_error {
+                    let stopped = self
+                        .job
+                        .as_ref()
+                        .is_some_and(|(_, j)| j.lock().unwrap().stopped);
+                    if !stopped {
+                        self.notify(err.clone(), true);
+                    }
+                }
                 match res {
                     Ok(secs) => {
                         if let Some(g) = self.lib.get_mut(&id) {
@@ -2842,6 +2899,18 @@ impl eframe::App for App {
     }
 }
 
+/// legendary's own failure sentence, when it printed one but still exited 0.
+///
+/// `legendary install` refuses titles that belong to another launcher by writing
+/// `[cli] ERROR: The selected title has to be installed via a third-party store: ...`
+/// and then exiting successfully, which used to be recorded as a finished download.
+fn legend_printed_error(epic: bool, log: &[String]) -> Option<String> {
+    if !epic {
+        return None;
+    }
+    last_error_line(log)
+}
+
 /// The last line a tool marked as an error, with its `[cli] ` prefix removed.
 /// legendary prints one of these when an update check finds nothing to do.
 fn log_says_up_to_date(log: &[String]) -> bool {
@@ -2992,6 +3061,30 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         assert!(safe_to_delete(&dir));
         std::fs::remove_dir_all(dir.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_third_party_store_refusal_is_a_failure_even_though_legendary_exits_0() {
+        // Verbatim from `legendary install verdi` (Dragon Age: Inquisition), which
+        // printed this and exited 0, leaving Igloo to record a download that never
+        // happened.
+        let log = vec![
+            "[Core] INFO: Trying to re-use existing login session...".to_string(),
+            "[cli] ERROR: The selected title has to be installed via a third-party store: The EA App"
+                .to_string(),
+            "[cli] INFO: For Origin games use \"legendary launch --origin verdi\" to activate"
+                .to_string(),
+        ];
+        assert_eq!(
+            super::legend_printed_error(true, &log).as_deref(),
+            Some("The selected title has to be installed via a third-party store: The EA App")
+        );
+        // A clean run, and a non-Epic job (curl/tar), are not affected.
+        assert_eq!(
+            super::legend_printed_error(true, &["[cli] INFO: done".to_string()]),
+            None
+        );
+        assert_eq!(super::legend_printed_error(false, &log), None);
     }
 
     #[test]
