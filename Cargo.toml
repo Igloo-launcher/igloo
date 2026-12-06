@@ -1,6 +1,6 @@
 [package]
 name = "igloo"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Igloo, a fast, bloat-free native Linux game launcher with hardware auto-tuning, per-game offline isolation, umu-run/Proton, lsfg-vk, and OptiScaler."
 license = "GPL-3.0-or-later"

@@ -23,7 +23,7 @@ Igloo finds the games you already have installed through Steam, Heroic, Lutris a
 
 ## Status
 
-This is a 0.1.0 hobby project. It was built quickly, with AI coding tools doing a lot of the
+This is a 0.1.1 hobby project. It was built quickly, with AI coding tools doing a lot of the
 writing and a human reviewing and testing the result. Expect rough edges, and please open an
 issue when something is wrong.
 
@@ -34,21 +34,21 @@ Download a package from the [latest release](../../releases/latest).
 **Debian / Ubuntu / Mint**
 
 ```
-sudo apt install ./igloo_0.1.0_amd64.deb
+sudo apt install ./igloo_0.1.1_amd64.deb
 ```
 
 **Flatpak** (any distro)
 
 ```
-flatpak install --user ./Igloo_0.1.0_x86_64.flatpak
+flatpak install --user ./Igloo_0.1.1_x86_64.flatpak
 flatpak run gl.igloo.launcher
 ```
 
 **AppImage** (any distro)
 
 ```
-chmod +x Igloo_0.1.0_x86_64.AppImage
-./Igloo_0.1.0_x86_64.AppImage --install
+chmod +x Igloo_0.1.1_x86_64.AppImage
+./Igloo_0.1.1_x86_64.AppImage --install
 ```
 
 For the AppImage, `--install` puts the binary in `~/.local/bin` and adds the menu entry and icon. `--uninstall` takes them back out.
