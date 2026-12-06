@@ -873,6 +873,34 @@ echo "Done."
     c
 }
 
+/// Hands a title Epic delegates (The EA App, Ubisoft Connect) to that launcher.
+///
+/// legendary cannot download these itself; it refuses and exits 0. What it can do is
+/// ask the third-party launcher to activate or run the game, which is the same route
+/// Heroic takes (`--origin` for EA, `--ubisoft` for Ubisoft).
+pub fn activate_cmd(bin: &Path, app_name: &str, launcher: &str) -> Command {
+    let flag = if launcher.to_lowercase().contains("ubisoft") {
+        "--ubisoft"
+    } else {
+        "--origin"
+    };
+    let mut c = Command::new(bin);
+    c.args(["launch", app_name, flag])
+        .env("NO_COLOR", "1")
+        .env("PYTHONUNBUFFERED", "1");
+    crate::paths::restore_input_method(&mut c);
+    c
+}
+
+/// Where the third-party launcher can be downloaded when it is not installed.
+pub fn launcher_download_url(launcher: &str) -> &'static str {
+    if launcher.to_lowercase().contains("ubisoft") {
+        "https://www.ubisoft.com/en-us/ubisoft-connect"
+    } else {
+        "https://www.ea.com/ea-app"
+    }
+}
+
 /// The install job for one game: base path plus a minimal, quiet install
 /// (no DLCs, no SDL wrapper, no cloud step) so a test download stays small.
 pub fn install_cmd(bin: &Path, app_name: &str, base: &Path, platform: &str) -> Command {

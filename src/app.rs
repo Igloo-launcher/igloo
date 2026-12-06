@@ -1467,6 +1467,32 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
         self.start_job(id, format!("Updating {title}"), cmd, ctx);
     }
 
+    /// Opens a title Epic delegates to another launcher in that launcher.
+    ///
+    /// The download happens there (The EA App, Ubisoft Connect), not here: legendary
+    /// refuses those games. Returns the launcher name so the caller can keep its copy
+    /// in step with what actually happened.
+    pub fn epic_open_in_launcher(&mut self, app_name: &str, launcher: &str) {
+        let Some(bin) = self
+            .epic_bin
+            .clone()
+            .or_else(|| crate::epic::find(&self.s.epic_path))
+        else {
+            self.notify("legendary is not installed yet.", true);
+            return;
+        };
+        let mut cmd = crate::epic::activate_cmd(&bin, app_name, launcher);
+        match cmd.spawn() {
+            Ok(_) => self.notify(
+                format!(
+                    "Opening {launcher}. Install and run the game there, then add its .exe here with + .exe."
+                ),
+                false,
+            ),
+            Err(e) => self.notify(format!("Could not start {launcher}: {e}"), true),
+        }
+    }
+
     /// Puts an install in the download queue without starting it, so several games can be
     /// lined up and the Downloads page decides when each one runs.
     pub fn queue_install(&mut self, app_name: &str, platform: &str) {

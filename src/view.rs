@@ -2980,16 +2980,33 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                     } else if let Some(launcher) =
                                         info.as_ref().and_then(|i| i.external.clone())
                                     {
-                                        // legendary refuses these outright ("has to be
-                                        // installed via a third-party store"), and it exits 0
-                                        // while doing so, so the button must not offer it.
-                                        ui.add_enabled(
-                                            false,
-                                            primary(&with(ic::DOWNLOAD, "Install")),
-                                        )
-                                        .on_disabled_hover_text(format!(
-                                            "Epic installs this game through {launcher}."
-                                        ));
+                                        // legendary refuses to download these ("has to be
+                                        // installed via a third-party store") but can ask the
+                                        // launcher to activate or run it, which is the same
+                                        // route Heroic takes. The download happens there.
+                                        if ui
+                                            .add(primary(&with(
+                                                ic::EXTERNAL,
+                                                &format!("Open in {launcher}"),
+                                            )))
+                                            .on_hover_text(format!(
+                                                "{launcher} installs and runs this game. Igloo can open it for you."
+                                            ))
+                                            .clicked()
+                                        {
+                                            app.epic_open_in_launcher(&g.app_name, &launcher);
+                                        }
+                                        if ui
+                                            .add(secondary(&with(ic::DOWNLOAD, "Get the launcher")))
+                                            .on_hover_text(format!(
+                                                "Open the {launcher} download page."
+                                            ))
+                                            .clicked()
+                                        {
+                                            app.open_path(std::path::Path::new(
+                                                crate::epic::launcher_download_url(&launcher),
+                                            ));
+                                        }
                                     } else {
                                         if ui
                                             .add(primary(&with(ic::DOWNLOAD, "Install")))
