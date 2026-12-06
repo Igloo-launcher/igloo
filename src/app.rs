@@ -1848,6 +1848,7 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
                     return;
                 }
             }
+            self.note_kept_prefix(&g);
             self.forget_game(id);
             return;
         }
@@ -1859,6 +1860,7 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
                 appid,
                 &format!("Opening Steam to uninstall {}…", g.name),
             );
+            self.note_kept_prefix(&g);
             self.forget_game(id);
             return;
         }
@@ -1890,6 +1892,24 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
                 format!("Could not delete {}: {e}", crate::paths::scrub(&dir.display().to_string())),
                 true,
             ),
+        }
+    }
+
+    /// Tells the user where the game's Wine prefix was left when an uninstall keeps it.
+    ///
+    /// A prefix holds the Windows half of a game, and that includes save files
+    /// (`AppData/Roaming/<game>`), so deleting it on uninstall could erase progress. It
+    /// stays, and the notice says where it is so it can be removed on purpose.
+    fn note_kept_prefix(&mut self, g: &crate::settings::Game) {
+        let pfx = g.effective_prefix(&self.s);
+        if pfx.starts_with(crate::paths::data_root().join("prefixes")) && pfx.is_dir() {
+            self.notify(
+                format!(
+                    "Its Wine prefix was kept at {} because it can hold save files.",
+                    crate::paths::scrub(&pfx.display().to_string())
+                ),
+                false,
+            );
         }
     }
 
