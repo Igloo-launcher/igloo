@@ -29,10 +29,33 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     // top-left corner; the monitor size is only known after the first frame, so this
     // retries until it is available and then never moves the window again (the user can
     // drag it wherever they like afterwards).
-    if !app.centered {
-        if let Some(cmd) = egui::ViewportCommand::center_on_screen(&ctx) {
-            ctx.send_viewport_cmd(cmd);
-            app.centered = true;
+    // Open in the middle of the monitor. The window manager may interpret an outer
+    // position differently from what we ask (frame decorations), so each pass measures
+    // where the window actually landed and cancels that offset; two passes settle it and
+    // then the window is never moved again, so a later drag stays where the user put it.
+    if !app.centered && app.center_tries < 4 {
+        let info = ctx.input(|i| {
+            let v = i.viewport();
+            (v.monitor_size, v.outer_rect)
+        });
+        if let (Some(mon), Some(outer)) = info {
+            let size = outer.size();
+            let ideal = egui::pos2((mon.x - size.x) * 0.5, (mon.y - size.y) * 0.5);
+            let offset = match app.center_request {
+                Some(asked) => outer.min - asked,
+                None => egui::Vec2::ZERO,
+            };
+            if app.center_request.is_some() && offset.length() < 1.0 {
+                app.centered = true;
+            } else {
+                let want = ideal - offset;
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(want));
+                app.center_request = Some(want);
+                app.center_tries += 1;
+                if app.center_tries >= 4 {
+                    app.centered = true;
+                }
+            }
         }
     }
 
