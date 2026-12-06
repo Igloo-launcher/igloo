@@ -3168,7 +3168,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                                     .color(theme::MUTED),
                                             )
                                             .on_hover_text(
-                                                "AreWeAntiCheatYet only tracks games with an anti-cheat;                                                  this title is not in its list, so there is nothing to report.",
+                                                "AreWeAntiCheatYet only tracks games with an anti-cheat; this title is not in its list, so there is nothing to report.",
                                             );
                                         }
                                     }
@@ -4868,6 +4868,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
         } => {
             let mut open = true;
             egui::Window::new("Add game")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .open(&mut open)
@@ -4921,6 +4922,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
             let deletable = dir.as_deref().map(crate::app::safe_to_delete).unwrap_or(false);
             let mut open = true;
             egui::Window::new("Uninstall")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .open(&mut open)
@@ -4942,7 +4944,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                         if !deletable {
                             ui.add_space(4.0);
                             ui.label(
-                                "Igloo will not delete that location. Open the folder and remove                                  it by hand, then use Remove from library.",
+                                "Igloo will not delete that location. Open the folder and remove it by hand, then use Remove from library.",
                             );
                         }
                     }
@@ -4971,6 +4973,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                 .unwrap_or_else(|| "this game".into());
             let mut open = true;
             egui::Window::new("Remove from library")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .open(&mut open)
@@ -5008,6 +5011,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
             let pfx = app.lib.get(&id).map(|g| g.effective_prefix(&app.s));
             let mut open = true;
             egui::Window::new("Reset Wine prefix")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .open(&mut open)
@@ -5056,6 +5060,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
             let mut open = true;
             let mut started = false;
             egui::Window::new(format!("Install {title}"))
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .default_width(500.0)
@@ -5210,6 +5215,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
             let mut open = true;
             let mut moved = false;
             egui::Window::new(format!("Move {title}"))
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .default_width(500.0)
