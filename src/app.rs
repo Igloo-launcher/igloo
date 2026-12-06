@@ -279,7 +279,13 @@ pub struct App {
     /// Where the last centring request asked the window to go, so the next frame can
     /// measure how far the window manager actually put it and cancel that offset.
     pub center_request: Option<egui::Pos2>,
-    /// Centring attempts used (window managers can add a frame offset; two passes settle it).
+    /// Frames still to wait before measuring the result of the last request (the window
+    /// manager decorates and moves asynchronously, so an early read is a lie).
+    pub center_wait: u8,
+    /// Last outer size seen, and how many frames it has stayed the same. Centring waits
+    /// until the decoration has stopped changing the frame, or the target moves under us.
+    pub center_size: Option<egui::Vec2>,
+    pub center_stable: u8,
     pub center_tries: u8,
 }
 
@@ -394,6 +400,9 @@ impl App {
             epic_installed: Vec::new(),
             centered: false,
             center_request: None,
+            center_wait: 0,
+            center_size: None,
+            center_stable: 0,
             center_tries: 0,
             shot: std::env::var_os("LAUNCHER_SELF_SHOT").map(|d| ShotState {
                 dir: PathBuf::from(d),

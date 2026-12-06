@@ -29,31 +29,48 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     // top-left corner; the monitor size is only known after the first frame, so this
     // retries until it is available and then never moves the window again (the user can
     // drag it wherever they like afterwards).
-    // Open in the middle of the monitor. The window manager may interpret an outer
-    // position differently from what we ask (frame decorations), so each pass measures
-    // where the window actually landed and cancels that offset; two passes settle it and
-    // then the window is never moved again, so a later drag stays where the user put it.
-    if !app.centered && app.center_tries < 4 {
-        let info = ctx.input(|i| {
-            let v = i.viewport();
-            (v.monitor_size, v.outer_rect)
-        });
+    // Open in the middle of the monitor.
+    //
+    // The window manager owns the frame: it decorates the window a few frames after it
+    // is mapped, it interprets a requested position as the frame's corner, and it may
+    // apply its own offset. So this does not trust a single request. It waits until the
+    // frame size has stopped changing, asks for the centred position, then measures where
+    // the window actually ended up and cancels the difference. Once it is within a pixel
+    // the loop stops for good, so a later drag stays put.
+    if !app.centered {
+        let info = ctx.input(|i| (i.viewport().monitor_size, i.viewport().outer_rect));
         if let (Some(mon), Some(outer)) = info {
             let size = outer.size();
             let ideal = egui::pos2((mon.x - size.x) * 0.5, (mon.y - size.y) * 0.5);
-            let offset = match app.center_request {
-                Some(asked) => outer.min - asked,
-                None => egui::Vec2::ZERO,
-            };
-            if app.center_request.is_some() && offset.length() < 1.0 {
-                app.centered = true;
+            if app.center_wait > 0 {
+                app.center_wait -= 1;
+            } else if app.center_request.is_none() {
+                // Wait for the decoration to settle: three frames with an unchanged
+                // frame size. Before that the "centre" would be computed from the wrong
+                // height and the window lands a titlebar off.
+                if app.center_size == Some(size) {
+                    app.center_stable += 1;
+                } else {
+                    app.center_size = Some(size);
+                    app.center_stable = 0;
+                }
+                if app.center_stable >= 3 {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(ideal));
+                    app.center_request = Some(ideal);
+                    app.center_wait = 6;
+                    app.center_tries = 1;
+                }
             } else {
-                let want = ideal - offset;
-                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(want));
-                app.center_request = Some(want);
-                app.center_tries += 1;
-                if app.center_tries >= 4 {
+                let asked = app.center_request.unwrap_or(ideal);
+                let err = outer.min - asked;
+                if err.length() <= 1.0 || app.center_tries >= 3 {
                     app.centered = true;
+                } else {
+                    let want = ideal - err;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(want));
+                    app.center_request = Some(want);
+                    app.center_wait = 6;
+                    app.center_tries += 1;
                 }
             }
         }
