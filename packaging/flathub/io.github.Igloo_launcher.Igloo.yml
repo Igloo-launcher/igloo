@@ -2,7 +2,7 @@
 # crates vendored in cargo-sources.json, so the build needs no network.
 app-id: io.github.Igloo_launcher.Igloo
 runtime: org.freedesktop.Platform
-runtime-version: '25.08'
+runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
 command: igloo
 finish-args:
