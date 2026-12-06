@@ -44,6 +44,10 @@ flatpak install --user ./Igloo_0.1.1_x86_64.flatpak
 flatpak run gl.igloo.launcher
 ```
 
+**Flathub**
+
+Submitted as `io.github.Igloo_launcher.Igloo`; the submission is waiting on review. Until it is listed there is no `flatpak install flathub ...` command to give, and the bundle above is the same program.
+
 **AppImage** (any distro)
 
 ```
