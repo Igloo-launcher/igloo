@@ -38,5 +38,5 @@ modules:
     sources:
       - type: git
         url: https://github.com/Igloo-launcher/igloo.git
-        commit: PLACEHOLDER
+        commit: f91959d12e961e38dce000ee80aa4f846d4142e9
       - cargo-sources.json
