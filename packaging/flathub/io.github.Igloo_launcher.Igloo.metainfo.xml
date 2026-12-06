@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Igloo_launcher.Igloo</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Igloo</name>
+  <summary>A small native game launcher for Linux</summary>
+  <developer id="io.github.Igloo_launcher">
+    <name>Igloo Launcher</name>
+  </developer>
+  <description>
+    <p>Igloo keeps your games from Steam, Heroic, Lutris and Faugus in one small native window. It reads their own files, so those launchers do not have to be running, or even installed.</p>
+    <p>It is a plain Rust application: no Electron, no web view, no background service. The installed program is about 9 MB.</p>
+    <p>Features:</p>
+    <ul>
+      <li>Imports Steam, Heroic, Lutris and Faugus libraries, and installs Epic games through legendary.</li>
+      <li>Tunes each game for your hardware: NVIDIA, AMD or Intel, with or without ntsync, and a VRAM guard on small cards.</li>
+      <li>Per-game internet kill switch that starts the game in a network namespace.</li>
+      <li>Frame generation through lsfg-vk, and OptiScaler for upscaling.</li>
+      <li>Cover art without an API key, ProtonDB ratings and AreWeAntiCheatYet status.</li>
+      <li>A command line mode for scripts and SSH: list, play, stop, tune, import.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.Igloo_launcher.Igloo.desktop</launchable>
+  <url type="homepage">https://github.com/Igloo-launcher/igloo</url>
+  <url type="bugtracker">https://github.com/Igloo-launcher/igloo/issues</url>
+  <categories>
+    <category>Game</category>
+    <category>Utility</category>
+  </categories>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The library, with tuning options for the selected game</caption>
+      <image>https://raw.githubusercontent.com/Igloo-launcher/igloo/main/docs/flathub/library.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Performance settings tuned for the hardware</caption>
+      <image>https://raw.githubusercontent.com/Igloo-launcher/igloo/main/docs/flathub/tuning.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Per-game isolation and the internet kill switch</caption>
+      <image>https://raw.githubusercontent.com/Igloo-launcher/igloo/main/docs/flathub/isolation.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.1" date="2026-12-06">
+      <description>
+        <ul>
+          <li>Command line mode: list, info, play, stop, running, tune, import, stores, downloads.</li>
+          <li>Uninstall games through the store that owns them.</li>
+          <li>Download queue for installs and updates.</li>
+          <li>Start-menu shortcuts work again.</li>
+          <li>A settings or library file that fails to parse is set aside instead of overwritten.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-05"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

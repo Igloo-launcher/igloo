@@ -15,3 +15,8 @@
 
 # Staged release binary for the Flatpak build
 /packaging/igloo-bin
+
+# Flatpak builder scratch dirs and the local test manifest
+/.flatpak-build
+/packaging/flathub/local.yml
+/.flatpak-builder

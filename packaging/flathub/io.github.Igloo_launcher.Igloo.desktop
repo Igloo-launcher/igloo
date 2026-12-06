@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Igloo
+Comment=A small native game launcher for Linux
+Exec=igloo %U
+Icon=io.github.Igloo_launcher.Igloo
+Terminal=false
+Categories=Game;Utility;
+StartupNotify=true
+StartupWMClass=igloo
