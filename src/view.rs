@@ -2420,9 +2420,11 @@ fn wide_art(ui: &mut egui::Ui, app: &App, art_id: &str, title: &str, w: f32) {
         },
     };
     let img = tex.map(|t| t.size_vec2());
+    // The card's actions (Install, Play, Move) sit under the artwork, so the slot is
+    // capped: a tall portrait cover used to push them below the window's bottom edge.
     let h = match img {
-        Some(img) => (w * img.y / img.x).clamp(140.0, 560.0),
-        None => (w * 0.5).clamp(140.0, 250.0),
+        Some(img) => (w * img.y / img.x).clamp(140.0, 300.0),
+        None => (w * 0.5).clamp(140.0, 220.0),
     };
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), Sense::hover());
     let p = ui.painter_at(rect);
@@ -2741,7 +2743,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                             .show(ui, |ui| {
                                 ui.set_min_width(left_w - 36.0);
                                 wide_art(ui, app, &art_key, &g.title, left_w - 36.0);
-                                ui.add_space(14.0);
+                                ui.add_space(10.0);
                                 ui.horizontal(|ui| {
                                     ui.label(theme::bold(&g.title).size(26.0));
                                     // Sits on the title's baseline, at the size of the
@@ -2795,7 +2797,9 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                                 .trim()
                                                 .eq_ignore_ascii_case(&g.title.trim()) =>
                                     {
-                                        let shown = shorten(desc, 900);
+                                        // Keep the blurb to a few lines so the action row
+                                        // stays visible without scrolling.
+                                        let shown = shorten(desc, 380);
                                         ui.add(
                                             egui::Label::new(
                                                 egui::RichText::new(shown)
@@ -2877,7 +2881,7 @@ fn epic_game_page(app: &mut App, ui: &mut egui::Ui, g: &crate::epic::EpicGame) {
                                         );
                                     }
                                 }
-                                ui.add_space(12.0);
+                                ui.add_space(8.0);
                                 ui.horizontal(|ui| {
                                     if busy {
                                         if ui
