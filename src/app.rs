@@ -274,6 +274,9 @@ pub struct App {
     anticheat_rx: Option<Receiver<Result<crate::anticheat::Db, String>>>,
 
     pub shot: Option<ShotState>,
+    /// Set once the window has been moved to the middle of the monitor, so the
+    /// centring command is sent exactly one time instead of every frame.
+    pub centered: bool,
 }
 
 pub struct ShotState {
@@ -385,6 +388,7 @@ impl App {
             anticheat: None,
             anticheat_rx: None,
             epic_installed: Vec::new(),
+            centered: false,
             shot: std::env::var_os("LAUNCHER_SELF_SHOT").map(|d| ShotState {
                 dir: PathBuf::from(d),
                 step: 0,

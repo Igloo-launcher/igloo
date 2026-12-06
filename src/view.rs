@@ -25,6 +25,17 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     app.poll(&ctx);
 
+    // Open in the middle of the screen. Window managers often place a new window at the
+    // top-left corner; the monitor size is only known after the first frame, so this
+    // retries until it is available and then never moves the window again (the user can
+    // drag it wherever they like afterwards).
+    if !app.centered {
+        if let Some(cmd) = egui::ViewportCommand::center_on_screen(&ctx) {
+            ctx.send_viewport_cmd(cmd);
+            app.centered = true;
+        }
+    }
+
     // F11 is the window's fullscreen switch, the way every desktop app does it, so it
     // works on any page. Big Picture (the console view) moved to F10 to make room.
     if ui.input(|i| i.key_pressed(egui::Key::F11)) {
@@ -4879,11 +4890,11 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                     ui.add_space(6.0);
                     if epic {
                         ui.label(
-                            "legendary removes the install and its records. Your saved games and                              the library entry go with it.",
+                            "legendary removes the install and its records. Your saved games and the library entry go with it.",
                         );
                     } else if steam.is_some() {
                         ui.label(
-                            "Steam owns these files, so Steam opens and asks before deleting.                              Igloo then drops its library entry.",
+                            "Steam owns these files, so Steam opens and asks before deleting. Igloo then drops its library entry.",
                         );
                     } else if let Some(d) = &dir {
                         ui.label("This folder and everything in it will be deleted:");
