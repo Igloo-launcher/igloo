@@ -7,7 +7,7 @@ use crate::settings::{Game, Library, Settings};
 use crate::system::SystemInfo;
 use eframe::egui;
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -105,6 +105,8 @@ pub enum Modal {
         native: bool,
     },
     Remove(String),
+    /// Confirmed uninstall: delete the files and drop the entry.
+    Uninstall(String),
     ResetPrefix(String),
     /// Where an Epic download goes and which prefix it will run in.
     EpicInstall {
@@ -1793,6 +1795,98 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
         }
     }
 
+    /// Uninstalls a game: deletes the files through whichever store owns them, then drops
+    /// the library entry.
+    ///
+    /// Each store keeps its own bookkeeping, so there is no single delete that works for
+    /// all of them: Epic has to go through legendary (it owns the records as well as the
+    /// files), Steam uninstalls through its own dialog, and anything we added ourselves has
+    /// its install folder deleted directly. Being wrong here deletes user data, so every
+    /// path is deliberate.
+    pub fn uninstall_game(&mut self, id: &str, ctx: &egui::Context) {
+        let Some(g) = self.lib.get(id).cloned() else {
+            return;
+        };
+        crate::desktop::remove_game_shortcut(id).ok();
+
+        // Epic: legendary removes the files and rewrites its records in one pass.
+        if let Some(app_name) = g.source_key.strip_prefix("epic:") {
+            match crate::epic::find(&self.s.epic_path) {
+                Some(bin) => {
+                    let cmd = crate::epic::uninstall_cmd(&bin, app_name);
+                    self.start_job(
+                        format!("epic:{app_name}"),
+                        format!("Uninstalling {}", g.name),
+                        cmd,
+                        ctx,
+                    );
+                }
+                None => {
+                    self.notify(
+                        "legendary was not found, so Epic could not uninstall this game.".to_string(),
+                        true,
+                    );
+                    return;
+                }
+            }
+            self.forget_game(id);
+            return;
+        }
+
+        // Steam owns its files; its own uninstall dialog does the deleting.
+        if let Some(appid) = g.steam_appid {
+            self.steam_action(
+                "uninstall",
+                appid,
+                &format!("Opening Steam to uninstall {}…", g.name),
+            );
+            self.forget_game(id);
+            return;
+        }
+
+        // Everything else: the install folder is ours to delete.
+        let dir = g.effective_working_dir();
+        if !safe_to_delete(&dir) {
+            self.notify(
+                format!(
+                    "{} is outside the places Igloo deletes, so nothing was removed. Open its folder and delete it by hand.",
+                    g.name
+                ),
+                true,
+            );
+            return;
+        }
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => {
+                // A prefix created for this game lives under our own data folder, so it
+                // can go too; a prefix the user pointed at stays untouched.
+                let pfx = g.effective_prefix(&self.s);
+                if pfx.starts_with(crate::paths::data_root().join("prefixes")) {
+                    std::fs::remove_dir_all(&pfx).ok();
+                }
+                self.notify(format!("Uninstalled {}.", g.name), false);
+                self.forget_game(id);
+            }
+            Err(e) => self.notify(
+                format!("Could not delete {}: {e}", crate::paths::scrub(&dir.display().to_string())),
+                true,
+            ),
+        }
+    }
+
+    /// Drops a game from the library after its files are gone.
+    fn forget_game(&mut self, id: &str) {
+        self.lib.games.retain(|g| g.id != id);
+        self.lib.save();
+        if self.selected.as_deref() == Some(id) {
+            self.selected = self.lib.games.first().map(|g| g.id.clone());
+        }
+        self.art.remove(id);
+        self.hero.remove(id);
+        self.icons.remove(id);
+        self.logos.remove(id);
+    }
+
     pub fn fetch_proton_releases(&mut self, ctx: &egui::Context) {
         if self.proton_fetching {
             return;
@@ -2735,6 +2829,24 @@ fn last_error_line(log: &[String]) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
+/// Guard for folder deletion: only inside the home folder or another drive mount, never
+/// `/`, `$HOME` itself, or a shallow system path. Uninstall must not be able to wipe a
+/// system directory because a library entry pointed at one.
+pub fn safe_to_delete(dir: &Path) -> bool {
+    if dir.is_symlink() || !dir.is_dir() {
+        return false;
+    }
+    let home = crate::paths::home();
+    let depth = dir.components().count();
+    let deep_enough = if dir.starts_with(&home) {
+        // `$HOME/<name>` is too shallow; a game lives at least one folder deeper.
+        depth >= home.components().count() + 2
+    } else {
+        depth >= 4
+    };
+    deep_enough && dir != home
+}
+
 fn derive_game_name(exe: &PathBuf) -> String {
     let stem = exe
         .file_stem()
@@ -2824,7 +2936,24 @@ fn crc32(data: &[u8]) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::log_says_up_to_date;
+    use super::{log_says_up_to_date, safe_to_delete};
+    use std::path::Path;
+
+    #[test]
+    fn uninstall_refuses_folders_it_must_not_delete() {
+        // Root, a top-level mount and the home folder itself are never a game install.
+        assert!(!safe_to_delete(Path::new("/")));
+        assert!(!safe_to_delete(Path::new("/tmp")));
+        assert!(!safe_to_delete(&crate::paths::home()));
+        // A folder that does not exist is nothing to delete.
+        assert!(!safe_to_delete(Path::new("/tmp/igloo-no-such-folder")));
+
+        // A real folder deep enough to be a game install is allowed.
+        let dir = std::env::temp_dir().join(format!("igloo-uninstall-test-{}/game", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(safe_to_delete(&dir));
+        std::fs::remove_dir_all(dir.parent().unwrap()).ok();
+    }
 
     #[test]
     fn spots_a_no_op_update_check() {

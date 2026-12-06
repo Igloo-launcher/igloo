@@ -806,6 +806,16 @@ pub fn update_cmd(bin: &Path, app_name: &str) -> Command {
     c
 }
 
+/// `legendary uninstall` deletes the game's files and its records. `--yes` skips the prompt.
+pub fn uninstall_cmd(bin: &Path, app_name: &str) -> Command {
+    let mut c = Command::new(bin);
+    c.args(["uninstall", app_name, "--yes"])
+        .env("NO_COLOR", "1")
+        .env("PYTHONUNBUFFERED", "1");
+    crate::paths::restore_input_method(&mut c);
+    c
+}
+
 /// Relocates an installed game to another folder, **including a different drive**.
 ///
 /// `legendary move` alone cannot do this: it uses Python's `os.rename`, which fails with

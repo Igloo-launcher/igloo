@@ -1044,7 +1044,11 @@ fn sidebar_row(app: &mut App, ui: &mut egui::Ui, g: &Game) {
             }
         }
         ui.separator();
-        if ui.button(with(ic::TRASH, "Remove from library…")).clicked() {
+        if ui.button(with(ic::TRASH, "Uninstall…")).clicked() {
+            app.modal = Some(Modal::Uninstall(g.id.clone()));
+            ui.close();
+        }
+        if ui.button(with(ic::MINUS, "Remove from library…")).clicked() {
             app.modal = Some(Modal::Remove(g.id.clone()));
             ui.close();
         }
@@ -1553,7 +1557,11 @@ fn more_menu(app: &mut App, ui: &mut egui::Ui, g: &Game) {
             }
         }
         ui.separator();
-        if ui.button(with(ic::TRASH, "Remove from library…")).clicked() {
+        if ui.button(with(ic::TRASH, "Uninstall…")).clicked() {
+            app.modal = Some(Modal::Uninstall(g.id.clone()));
+            ui.close();
+        }
+        if ui.button(with(ic::MINUS, "Remove from library…")).clicked() {
             app.modal = Some(Modal::Remove(g.id.clone()));
             ui.close();
         }
@@ -4840,6 +4848,63 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                             // close
                         } else {
                             keep = Some(Modal::AddManual { name, exe, native });
+                        }
+                    });
+                });
+            if !open {
+                keep = None;
+            }
+        }
+        Modal::Uninstall(id) => {
+            let game = app.lib.get(&id).cloned();
+            let title = game
+                .as_ref()
+                .map(|g| g.name.clone())
+                .unwrap_or_else(|| "this game".into());
+            let dir = game.as_ref().map(|g| g.effective_working_dir());
+            let epic = game
+                .as_ref()
+                .map(|g| g.source_key.starts_with("epic:"))
+                .unwrap_or(false);
+            let steam = game.as_ref().and_then(|g| g.steam_appid);
+            let deletable = dir.as_deref().map(crate::app::safe_to_delete).unwrap_or(false);
+            let mut open = true;
+            egui::Window::new("Uninstall")
+                .collapsible(false)
+                .resizable(false)
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.set_max_width(420.0);
+                    ui.label(format!("Uninstall {title} and delete its game files?"));
+                    ui.add_space(6.0);
+                    if epic {
+                        ui.label(
+                            "legendary removes the install and its records. Your saved games and                              the library entry go with it.",
+                        );
+                    } else if steam.is_some() {
+                        ui.label(
+                            "Steam owns these files, so Steam opens and asks before deleting.                              Igloo then drops its library entry.",
+                        );
+                    } else if let Some(d) = &dir {
+                        ui.label("This folder and everything in it will be deleted:");
+                        ui.label(small(crate::paths::scrub(&d.display().to_string())));
+                        if !deletable {
+                            ui.add_space(4.0);
+                            ui.label(
+                                "Igloo will not delete that location. Open the folder and remove                                  it by hand, then use Remove from library.",
+                            );
+                        }
+                    }
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        let can_go = epic || steam.is_some() || deletable;
+                        if ui.add_enabled(can_go, primary("Uninstall")).clicked() {
+                            app.uninstall_game(&id, &ctx);
+                            keep = None;
+                        } else if ui.add(secondary("Cancel")).clicked() {
+                            // close
+                        } else {
+                            keep = Some(Modal::Uninstall(id));
                         }
                     });
                 });
