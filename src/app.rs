@@ -915,11 +915,19 @@ impl App {
             .exe32
             .entry(g.exe.clone())
             .or_insert_with(|| crate::system::exe_is_32bit(&g.exe));
-        let notes = if is32 {
+        let mut notes = if is32 {
             crate::tune::adapt_32bit(&mut game, &mut sys, self.lsfg32)
         } else {
             Vec::new()
         };
+        // lsfg-vk only hooks the Windows presentation path; native games cannot use it.
+        if game.native && game.perf.lsfg.on {
+            game.perf.lsfg.on = false;
+            notes.push(
+                "Native game: lsfg-vk frame generation is off (it hooks the Windows presentation path)."
+                    .to_string(),
+            );
+        }
         (game, sys, notes)
     }
 

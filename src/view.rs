@@ -1989,7 +1989,8 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
         section_title(ui, "Smart FPS Cap");
         let hz = app.s.effective_hz(&sys);
         let mut eff_perf = perf.clone();
-        if is32 && !app.lsfg32 {
+        // The stored tick can still say on for a game that cannot take the layer.
+        if (is32 && !app.lsfg32) || g.native {
             eff_perf.lsfg.on = false;
         }
         let eff = crate::tune::effective_fps_cap(&eff_perf, hz, app.s.vrr);
@@ -2043,12 +2044,36 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
     card(ui, |ui| {
         readable_body(ui);
         section_title(ui, "lsfg-vk Frame Generation (Lossless Scaling)");
-        changed |= ui
-            .checkbox(
-                &mut perf.lsfg.on,
-                "Enable lsfg-vk frame generation for this game",
-            )
-            .changed();
+        // Whether this game can take the layer at all: it injects into the Windows
+        // presentation path that Proton/DXVK provide, so native Linux games are out,
+        // and a 32-bit game needs the layer's 32-bit build (lsfg-vk 2.0 multilib).
+        let lsfg_supported = !g.native && !(is32 && !app.lsfg32);
+        if !lsfg_supported && perf.lsfg.on {
+            perf.lsfg.on = false;
+            changed = true;
+        }
+        ui.add_enabled_ui(lsfg_supported, |ui| {
+            changed |= ui
+                .checkbox(
+                    &mut perf.lsfg.on,
+                    "Enable lsfg-vk frame generation for this game",
+                )
+                .changed();
+        });
+        if !lsfg_supported {
+            ui.label(small("lsfg-vk is not supported for this game."));
+            if g.native {
+                ui.label(small(
+                    "Frame generation hooks the Windows presentation path (Proton / DXVK), \
+                     which a native Linux game does not use.",
+                ));
+            } else {
+                ui.add(egui::Label::new(small(
+                    "This is a 32-bit game and the installed lsfg-vk layer is 64-bit only. \
+                     lsfg-vk 2.0 built with its 32-bit layer (Arch: lib32-lsfg-vk) makes it work.",
+                )).wrap());
+            }
+        }
         if perf.lsfg.on {
             row(ui, "Multiplier", "2x doubles framerate; 3x+ for high-Hz panels.", |ui| {
                 egui::ComboBox::from_id_salt("lsfg_mult")
@@ -2070,14 +2095,7 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
                 .checkbox(&mut perf.lsfg.performance, "Performance mode")
                 .changed();
             changed |= ui.checkbox(&mut perf.lsfg.hdr, "HDR mode").changed();
-            if is32 && !app.lsfg32 {
-                ui.add(egui::Label::new(small(
-                    "This is a 32-bit game and the installed lsfg-vk layer is 64-bit only, \
-                     so frame generation cannot load into it and stays off when it starts. \
-                     The FPS cap is not divided by the multiplier either. lsfg-vk 2.0 built \
-                     with its 32-bit layer (Arch: lib32-lsfg-vk) makes it work.",
-                )).wrap());
-            } else if !app.lsfg_present || !app.lsfg_dll_present {
+            if !app.lsfg_present || !app.lsfg_dll_present {
                 ui.label(small(
                     "Note: lsfg-vk layer or Lossless.dll not currently detected. Check Settings > Runner & Tools.",
                 ));

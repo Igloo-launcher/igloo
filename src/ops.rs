@@ -232,6 +232,15 @@ fn launch_game_inner(
         }
     }
 
+    // lsfg-vk only hooks the Windows presentation path; native games cannot use it.
+    if game.native && game.perf.lsfg.on {
+        game.perf.lsfg.on = false;
+        jobs::log(
+            &job,
+            "Native game: lsfg-vk frame generation is off (it hooks the Windows presentation path).",
+        );
+    }
+
     // 2. lsfg-vk preparation if requested.
     let mut lsfg_enable: Vec<(String, String)> = Vec::new();
     let mut lsfg_dll: Option<PathBuf> = None;
