@@ -3,6 +3,12 @@
 use std::path::{Path, PathBuf};
 
 pub const LAYER: &str = "VK_LAYER_LS_frame_generation";
+/// lsfg-vk 2.0 renamed its layer. A multilib build adds a second, 32-bit layer called
+/// `VK_LAYER_LSFGVK_frame_generation_x86`, so 2.0 layers are matched by this prefix.
+pub const LAYER2: &str = "VK_LAYER_LSFGVK_frame_generation";
+/// Set for every 2.0 launch: the layer then reads its profile from `LSFGVK_*` variables
+/// instead of looking for one in its own conf.toml.
+pub const ENV2: &str = "LSFGVK_ENV";
 pub const MANIFEST: &str = "VkLayer_LS_frame_generation.launcher.json";
 pub const ENABLE: &str = "LAUNCHER_LSFG";
 
@@ -12,23 +18,55 @@ pub enum Source {
     Flatpak(PathBuf),
 }
 
-fn host_manifests() -> Vec<PathBuf> {
-    let home = crate::paths::home();
-    [
-        home.join(".local/share/vulkan/implicit_layer.d"),
+fn is_lsfg_layer(name: &str) -> bool {
+    name == LAYER || name.starts_with(LAYER2)
+}
+
+fn layers_of(v: &serde_json::Value) -> Vec<&serde_json::Value> {
+    match v.get("layers").and_then(|l| l.as_array()) {
+        Some(list) => list.iter().collect(),
+        None => v.get("layer").into_iter().collect(),
+    }
+}
+
+fn host_dirs() -> Vec<PathBuf> {
+    vec![
+        crate::paths::home().join(".local/share/vulkan/implicit_layer.d"),
         PathBuf::from("/usr/share/vulkan/implicit_layer.d"),
         PathBuf::from("/usr/local/share/vulkan/implicit_layer.d"),
         PathBuf::from("/etc/vulkan/implicit_layer.d"),
     ]
-    .into_iter()
-    .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
-    .filter(|p| p.file_name().is_some_and(|n| n != MANIFEST))
-    .filter(|p| std::fs::read_to_string(p).is_ok_and(|t| t.contains(LAYER)))
-    .collect()
+}
+
+/// Every lsfg-vk manifest in `dirs`, 2.0 layers first, so a 2.0 install wins over an
+/// old 1.x copy another launcher left behind.
+fn manifests_in(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = dirs
+        .iter()
+        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
+        .filter(|p| p.file_name().is_some_and(|n| n != MANIFEST))
+        .filter(|p| {
+            std::fs::read_to_string(p).is_ok_and(|t| t.contains(LAYER) || t.contains(LAYER2))
+        })
+        .collect();
+    found.sort_by_key(|p| !manifest_is_v2(p));
+    found
+}
+
+fn manifest_is_v2(manifest: &Path) -> bool {
+    std::fs::read_to_string(manifest).is_ok_and(|t| t.contains(LAYER2))
+}
+
+/// 1 for the original lsfg-vk, 2 for lsfg-vk 2.0 (new layer name, `LSFGVK_*` variables).
+pub fn version(source: &Source) -> u8 {
+    match source {
+        Source::Host(m) if manifest_is_v2(m) => 2,
+        _ => 1,
+    }
 }
 
 pub fn find() -> Option<Source> {
-    if let Some(m) = host_manifests().into_iter().next() {
+    if let Some(m) = manifests_in(&host_dirs()).into_iter().next() {
         return Some(Source::Host(m));
     }
     let roots = [
@@ -89,13 +127,9 @@ pub fn host_enable_env(manifest: &Path) -> Vec<(String, String)> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
         return Vec::new();
     };
-    let layers: Vec<&serde_json::Value> = match v.get("layers").and_then(|l| l.as_array()) {
-        Some(list) => list.iter().collect(),
-        None => v.get("layer").into_iter().collect(),
-    };
-    layers
+    layers_of(&v)
         .into_iter()
-        .filter(|l| l.get("name").and_then(|n| n.as_str()) == Some(LAYER))
+        .filter(|l| l.get("name").and_then(|n| n.as_str()).is_some_and(is_lsfg_layer))
         .filter_map(|l| l.get("enable_environment").and_then(|e| e.as_object()))
         .flat_map(|m| {
             m.iter()
@@ -104,32 +138,59 @@ pub fn host_enable_env(manifest: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The shared library the layer loads. lsfg-vk only ships x86_64 builds, so a 32-bit
-/// game cannot load it and frame generation is skipped there.
-pub fn layer_lib(source: &Source) -> Option<PathBuf> {
-    match source {
-        Source::Flatpak(lib) => Some(lib.clone()),
-        Source::Host(manifest) => {
-            let v: serde_json::Value =
-                serde_json::from_str(&std::fs::read_to_string(manifest).ok()?).ok()?;
-            let layers = std::iter::once(&v["layer"])
-                .chain(v["layers"].as_array().into_iter().flatten());
-            let lib = layers
-                .filter(|l| l["name"].as_str() == Some(LAYER))
-                .find_map(|l| l["library_path"].as_str())?;
+/// The libraries a manifest's lsfg layers load. A path with a folder in it is relative
+/// to the manifest; a bare file name is looked up the way the loader does, in the system
+/// library folders (32-bit ones included, for the multilib `.x86.so` layer).
+fn manifest_libs(manifest: &Path) -> Vec<PathBuf> {
+    let Some(v) = std::fs::read_to_string(manifest)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return Vec::new();
+    };
+    layers_of(&v)
+        .into_iter()
+        .filter(|l| l["name"].as_str().is_some_and(is_lsfg_layer))
+        .filter_map(|l| l["library_path"].as_str())
+        .filter_map(|lib| {
             let lib = PathBuf::from(lib);
-            Some(if lib.is_absolute() {
-                lib
+            if lib.is_absolute() {
+                Some(lib)
+            } else if lib.components().count() > 1 {
+                manifest.parent().map(|d| d.join(&lib))
             } else {
-                manifest.parent()?.join(lib)
-            })
-        }
+                [
+                    "/usr/lib32",
+                    "/usr/lib/i386-linux-gnu",
+                    "/usr/lib",
+                    "/usr/lib64",
+                    "/usr/lib/x86_64-linux-gnu",
+                    "/usr/local/lib",
+                ]
+                .iter()
+                .map(|d| Path::new(d).join(&lib))
+                .find(|p| p.is_file())
+            }
+        })
+        .collect()
+}
+
+/// Whether the layer can load into a 32-bit game. lsfg-vk 1.x and the upstream 2.0
+/// tarball are x86_64 only; a multilib 2.0 build (Arch's `lib32-lsfg-vk`) installs a
+/// second manifest with a 32-bit library, which the Vulkan loader picks for 32-bit games.
+pub fn runs_in_32bit(source: &Source) -> bool {
+    match source {
+        Source::Host(m) if manifest_is_v2(m) => has_32bit_lib(&manifests_in(&host_dirs())),
+        Source::Host(m) => has_32bit_lib(std::slice::from_ref(m)),
+        Source::Flatpak(lib) => crate::system::exe_is_32bit(lib),
     }
 }
 
-/// Whether the layer can load into a 32-bit game.
-pub fn runs_in_32bit(source: &Source) -> bool {
-    layer_lib(source).is_some_and(|l| crate::system::exe_is_32bit(&l))
+fn has_32bit_lib(manifests: &[PathBuf]) -> bool {
+    manifests
+        .iter()
+        .flat_map(|m| manifest_libs(m))
+        .any(|l| crate::system::exe_is_32bit(&l))
 }
 
 /// Gets the layer ready and returns the variables that switch it on for this launch.
@@ -141,7 +202,11 @@ pub fn prepare(
     let lib = match source {
         Source::Host(manifest) => {
             let _ = std::fs::remove_file(implicit.join(MANIFEST));
-            return Ok(host_enable_env(manifest));
+            let mut enable = host_enable_env(manifest);
+            if manifest_is_v2(manifest) {
+                enable.push((ENV2.into(), "1".into()));
+            }
+            return Ok(enable);
         }
         Source::Flatpak(lib) => lib,
     };
@@ -181,16 +246,32 @@ pub fn prepare(
     Ok(vec![(ENABLE.into(), "1".into())])
 }
 
+/// The variables for this launch. `enable` comes from `prepare`; when it carries
+/// `LSFGVK_ENV` the layer is 2.0, which reads `LSFGVK_*` names (and has no HDR switch).
 pub fn env(
     o: &crate::settings::LsfgOpts,
     dll: &Path,
     enable: &[(String, String)],
 ) -> Vec<(String, String)> {
+    let multiplier = o.multiplier.clamp(2, 6).to_string();
+    let flow = format!("{:.2}", o.flow_scale.clamp(0.25, 1.0));
+    if enable.iter().any(|(k, _)| k == ENV2) {
+        let mut e = vec![
+            ("LSFGVK_DLL_PATH".to_string(), dll.display().to_string()),
+            ("LSFGVK_MULTIPLIER".into(), multiplier),
+            ("LSFGVK_FLOW_SCALE".into(), flow),
+        ];
+        if o.performance {
+            e.push(("LSFGVK_PERFORMANCE_MODE".into(), "1".into()));
+        }
+        e.extend(enable.iter().cloned());
+        return e;
+    }
     let mut e = vec![
         ("LSFG_LEGACY".to_string(), "1".to_string()),
         ("LSFG_DLL_PATH".into(), dll.display().to_string()),
-        ("LSFG_MULTIPLIER".into(), o.multiplier.clamp(2, 6).to_string()),
-        ("LSFG_FLOW_SCALE".into(), format!("{:.2}", o.flow_scale.clamp(0.25, 1.0))),
+        ("LSFG_MULTIPLIER".into(), multiplier),
+        ("LSFG_FLOW_SCALE".into(), flow),
         (
             "LSFG_PERFORMANCE_MODE".into(),
             if o.performance { "1" } else { "0" }.into(),
@@ -244,6 +325,75 @@ mod tests {
         .unwrap();
         let enable = prepare(&Source::Host(m), &dir.join("layer"), &dir.join("implicit")).unwrap();
         assert_eq!(enable, vec![("NOIR_LSFG".to_string(), "1".to_string())]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Minimal ELF header: class byte 1 = 32-bit, 2 = 64-bit.
+    fn elf(class: u8) -> Vec<u8> {
+        let mut b = vec![0u8; 64];
+        b[..4].copy_from_slice(b"\x7fELF");
+        b[4] = class;
+        b
+    }
+
+    #[test]
+    fn lsfg_vk_2_is_found_first_and_gets_its_own_variables() {
+        let dir = std::env::temp_dir().join(format!("launcher-lsfg2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let layers = dir.join("implicit_layer.d");
+        let lib = dir.join("lib");
+        std::fs::create_dir_all(&layers).unwrap();
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(lib.join("liblsfg-vk.so"), elf(2)).unwrap();
+        std::fs::write(lib.join("liblsfg-vk-layer.so"), elf(2)).unwrap();
+        std::fs::write(lib.join("liblsfg-vk-layer.x86.so"), elf(1)).unwrap();
+        std::fs::write(
+            layers.join("VkLayer_LS_frame_generation.old.json"),
+            r#"{"layer":{"name":"VK_LAYER_LS_frame_generation","library_path":"../lib/liblsfg-vk.so",
+               "enable_environment":{"OLD_LSFG":"1"}}}"#,
+        )
+        .unwrap();
+        let v2 = layers.join("VkLayer_LSFGVK_frame_generation.json");
+        std::fs::write(
+            &v2,
+            r#"{"layer":{"name":"VK_LAYER_LSFGVK_frame_generation","type":"GLOBAL",
+               "library_path":"../lib/liblsfg-vk-layer.so","disable_environment":{"DISABLE_LSFGVK":"1"}}}"#,
+        )
+        .unwrap();
+
+        let found = manifests_in(std::slice::from_ref(&layers));
+        assert_eq!(found.first(), Some(&v2), "2.0 wins over the 1.x copy");
+        assert_eq!(version(&Source::Host(v2.clone())), 2);
+        assert!(!has_32bit_lib(&found), "upstream 2.0 is 64-bit only");
+
+        std::fs::write(
+            layers.join("VkLayer_LSFGVK_frame_generation.x86.json"),
+            r#"{"layer":{"name":"VK_LAYER_LSFGVK_frame_generation_x86",
+               "library_path":"../lib/liblsfg-vk-layer.x86.so"}}"#,
+        )
+        .unwrap();
+        assert!(
+            has_32bit_lib(&manifests_in(std::slice::from_ref(&layers))),
+            "a multilib build reaches 32-bit games"
+        );
+
+        let enable = prepare(&Source::Host(v2), &dir.join("layer"), &dir.join("implicit")).unwrap();
+        assert_eq!(enable, vec![(ENV2.to_string(), "1".to_string())]);
+        let o = crate::settings::LsfgOpts {
+            on: true,
+            multiplier: 2,
+            flow_scale: 0.65,
+            performance: true,
+            hdr: false,
+        };
+        let e = env(&o, Path::new("/s/Lossless.dll"), &enable);
+        let get = |k: &str| e.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(get("LSFGVK_MULTIPLIER"), Some("2"));
+        assert_eq!(get("LSFGVK_FLOW_SCALE"), Some("0.65"));
+        assert_eq!(get("LSFGVK_PERFORMANCE_MODE"), Some("1"));
+        assert_eq!(get("LSFGVK_DLL_PATH"), Some("/s/Lossless.dll"));
+        assert_eq!(get(ENV2), Some("1"));
+        assert!(e.iter().all(|(k, _)| !k.starts_with("LSFG_")), "no 1.x names");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

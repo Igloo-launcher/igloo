@@ -127,7 +127,7 @@ pub fn adapt_32bit(
     if game.perf.lsfg.on && !lsfg_runs_32bit {
         game.perf.lsfg.on = false;
         notes.push(
-            "32-bit game: lsfg-vk only ships a 64-bit layer, so frame generation is off for it."
+            "32-bit game: the installed lsfg-vk layer is 64-bit only, so frame generation is off for it (lsfg-vk 2.0 with its 32-bit layer, e.g. lib32-lsfg-vk, fixes this)."
                 .to_string(),
         );
     }

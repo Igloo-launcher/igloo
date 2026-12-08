@@ -2072,9 +2072,10 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
             changed |= ui.checkbox(&mut perf.lsfg.hdr, "HDR mode").changed();
             if is32 && !app.lsfg32 {
                 ui.add(egui::Label::new(small(
-                    "This is a 32-bit game. lsfg-vk only ships a 64-bit layer, so frame \
-                     generation cannot load into it and stays off when it starts. The FPS \
-                     cap is not divided by the multiplier either.",
+                    "This is a 32-bit game and the installed lsfg-vk layer is 64-bit only, \
+                     so frame generation cannot load into it and stays off when it starts. \
+                     The FPS cap is not divided by the multiplier either. lsfg-vk 2.0 built \
+                     with its 32-bit layer (Arch: lib32-lsfg-vk) makes it work.",
                 )).wrap());
             } else if !app.lsfg_present || !app.lsfg_dll_present {
                 ui.label(small(
@@ -4577,7 +4578,11 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
             check_line(
                 ui,
                 Some(match crate::lsfg::find() {
-                    Some(crate::lsfg::Source::Host(_)) => Ok("lsfg-vk found (host Vulkan layer)".into()),
+                    Some(src @ crate::lsfg::Source::Host(_)) => Ok(format!(
+                        "lsfg-vk {} found (host Vulkan layer{})",
+                        if crate::lsfg::version(&src) == 2 { "2.x" } else { "1.x" },
+                        if crate::lsfg::runs_in_32bit(&src) { ", 32-bit too" } else { "" }
+                    )),
                     Some(crate::lsfg::Source::Flatpak(_)) => Ok("lsfg-vk found (Flatpak Vulkan layer)".into()),
                     None => Err("lsfg-vk Vulkan layer is not installed.".into()),
                 }),
