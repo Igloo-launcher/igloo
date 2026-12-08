@@ -1901,6 +1901,9 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
                 .on_disabled_hover_text("gamemoderun not found in PATH")
                 .changed();
         });
+        if !sys.has_gamemode {
+            missing_dep(app, ui, crate::deps::Dep::GameMode);
+        }
     });
 
     ui.add_space(10.0);
@@ -1912,9 +1915,7 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
         ui.add_enabled_ui(sys.has_mangohud, |ui| {
             changed |= ui
                 .checkbox(&mut perf.mangohud, "Show an FPS counter while playing")
-                .on_disabled_hover_text(
-                    "mangohud not found in PATH. Install it with your package manager.",
-                )
+                .on_disabled_hover_text("mangohud not found in PATH")
                 .changed();
         });
         if perf.mangohud && sys.has_mangohud {
@@ -1943,24 +1944,7 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
                  it over the game, so it works with Proton on both Wayland and X11.",
             )).wrap());
         } else {
-            ui.add(egui::Label::new(small(
-                "MangoHud is not installed, so the counter cannot be shown yet. \
-                 Igloo can install it for you; your system asks for your password.",
-            )).wrap());
-            ui.add_space(6.0);
-            if std::env::var_os("FLATPAK_ID").is_some() {
-                ui.add(egui::Label::new(small(
-                    "Inside the Flatpak, install it with: flatpak install flathub \
-                     org.freedesktop.Platform.VulkanLayer.MangoHud",
-                )).wrap());
-            } else if app.mangohud_install_rx.is_some() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Installing MangoHud…");
-                });
-            } else if ui.add(secondary(&with(ic::DOWNLOAD, "Install MangoHud"))).clicked() {
-                app.install_mangohud();
-            }
+            missing_dep(app, ui, crate::deps::Dep::MangoHud);
         }
     });
 
@@ -2130,13 +2114,12 @@ fn launch_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(b) = app.system.as_ref().and_then(|s| s.net_backend) {
                     ui.label(small(format!("Isolation backend: {}", b.label())));
-                } else {
-                    ui.label(small(
-                        "Warning: Neither bwrap, firejail, nor unshare was found in PATH.",
-                    ));
                 }
             });
         });
+        if app.system.as_ref().is_some_and(|s| s.net_backend.is_none()) {
+            missing_dep(app, ui, crate::deps::Dep::Bubblewrap);
+        }
         ui.label(small(
             "Runs the game in a rootless Linux network namespace: no external network \
              interfaces, localhost (127.0.0.1) stays up for local Wine/Steam IPC, and \
@@ -4411,20 +4394,20 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                         }
                     });
             });
-            check_line(
-                ui,
-                Some(match crate::runner::umu_run() {
-                    Some(p) => Ok(format!("umu-run found at {}", crate::paths::scrub(&p.display().to_string()))),
-                    None => Err("umu-run not found. Proton will launch directly.".into()),
-                }),
-            );
-            check_line(
-                ui,
-                Some(match app.system.as_ref().and_then(|s| s.net_backend) {
-                    Some(b) => Ok(format!("Network isolation found: {}", b.label())),
-                    None => Err("No bwrap, firejail, or unshare found. Internet block unavailable.".into()),
-                }),
-            );
+            match crate::runner::umu_run() {
+                Some(p) => check_line(
+                    ui,
+                    Some(Ok(format!("umu-run found at {}", crate::paths::scrub(&p.display().to_string())))),
+                ),
+                None => missing_dep(app, ui, crate::deps::Dep::Umu),
+            }
+            match app.system.as_ref().and_then(|s| s.net_backend) {
+                Some(b) => check_line(ui, Some(Ok(format!("Network isolation found: {}", b.label())))),
+                None => missing_dep(app, ui, crate::deps::Dep::Bubblewrap),
+            }
+            if !crate::dialogs::available() {
+                missing_dep(app, ui, crate::deps::Dep::Zenity);
+            }
             ui.add_space(4.0);
 
             row(ui, "Default prefixes folder", "Leave blank for ~/.local/share/igloo/prefixes.", |ui| {
@@ -4682,6 +4665,13 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 ))
                 .wrap(),
             );
+            if app.s.fetch_art {
+                for dep in [crate::deps::Dep::Curl, crate::deps::Dep::Ffmpeg] {
+                    if !dep.present() {
+                        missing_dep(app, ui, dep);
+                    }
+                }
+            }
             ui.add_space(6.0);
             changed |= ui
                 .checkbox(
@@ -4867,6 +4857,48 @@ fn desktop_card(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// Noir-style file/tool check: white check mark when found, subtle warning when missing.
+/// The one way every feature reports a missing tool: what is missing, what that
+/// breaks, and an Install button when the host package manager can provide it.
+fn missing_dep(app: &mut App, ui: &mut egui::Ui, dep: crate::deps::Dep) {
+    use crate::deps::Dep;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(RichText::new(ic::WARNING).color(theme::MUTED).size(15.0));
+        ui.label(small(format!("{} is not installed, so {}.", dep.label(), dep.needed_for())));
+    });
+    ui.add_space(4.0);
+    if crate::deps::in_flatpak() {
+        let hint = if dep == Dep::MangoHud {
+            "Install it with: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud"
+                .to_string()
+        } else {
+            format!("The Flatpak cannot install system tools. Install {} on your system.", dep.label())
+        };
+        ui.add(egui::Label::new(small(hint)).wrap());
+        return;
+    }
+    let busy = app.dep_install.as_ref().map(|(d, _)| *d);
+    if busy == Some(dep) {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(small(format!("Installing {}… your system asks for your password.", dep.label())));
+        });
+    } else if dep.install_cmd(|c| crate::runner::which(c).is_some()).is_some() {
+        let resp = ui.add_enabled(
+            busy.is_none(),
+            secondary(&with(ic::DOWNLOAD, &format!("Install {}", dep.label()))),
+        );
+        if resp.on_disabled_hover_text("Another install is running.").clicked() {
+            app.install_dep(dep);
+        }
+    } else {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(small("Your distro has no package Igloo can install. Get it from"));
+            ui.hyperlink(dep.homepage());
+        });
+    }
+}
+
 fn check_line(ui: &mut egui::Ui, r: Option<Result<String, String>>) {
     let Some(r) = r else { return };
     ui.horizontal_wrapped(|ui| {
@@ -4891,17 +4923,20 @@ fn proton_manager_card(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.add_space(6.0);
 
         let dest = crate::proton_dl::install_dir();
-        check_line(
-            ui,
-            Some(if crate::proton_dl::available() {
-                Ok(format!(
+        if crate::proton_dl::available() {
+            check_line(
+                ui,
+                Some(Ok(format!(
                     "Install folder: {} (curl + tar ready)",
                     crate::paths::scrub(&dest.display().to_string())
-                ))
-            } else {
-                Err("curl and tar are required to download Proton releases.".into())
-            }),
-        );
+                ))),
+            );
+        }
+        for dep in [crate::deps::Dep::Curl, crate::deps::Dep::Tar] {
+            if !dep.present() {
+                missing_dep(app, ui, dep);
+            }
+        }
         ui.add_space(6.0);
 
         ui.horizontal_wrapped(|ui| {

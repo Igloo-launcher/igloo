@@ -7,6 +7,7 @@ mod anticheat;
 mod app;
 mod art;
 mod cli;
+mod deps;
 mod desktop;
 mod dialogs;
 mod epic;
