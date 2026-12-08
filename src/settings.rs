@@ -200,6 +200,9 @@ pub struct Settings {
     /// screenshots and streams. Off by default.
     #[serde(default)]
     pub streamer_mode: bool,
+    /// Sub-option of streamer mode: also hides CPU, GPU, RAM and refresh rate.
+    #[serde(default)]
+    pub hide_specs: bool,
     /// SteamGridDB API key (free, from steamgriddb.com/profile/preferences/api).
     #[serde(default)]
     pub steamgriddb_key: String,
@@ -237,6 +240,7 @@ impl Default for Settings {
             auto_import_stores: true,
             fetch_art: true,
             streamer_mode: false,
+            hide_specs: false,
             fetch_icons: false,
             steamgriddb_key: String::new(),
             epic_path: String::new(),

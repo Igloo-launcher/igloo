@@ -343,13 +343,17 @@ fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                             ui.spinner();
                         }
                     } else if let Some(sys) = &app.system {
-                        let gpu = sys
-                            .main_gpu()
-                            .map(|g| crate::system::short_hw_name(&g.name))
-                            .unwrap_or_else(|| "Linux".into());
-                        let sync = if sys.ntsync { "ntsync" } else { "fsync" };
-                        let hz = app.s.effective_hz(sys);
-                        ui.label(small(format!("{gpu} · {hz} Hz · {sync}")));
+                        if app.specs_hidden() {
+                            ui.label(small("System specs hidden"));
+                        } else {
+                            let gpu = sys
+                                .main_gpu()
+                                .map(|g| crate::system::short_hw_name(&g.name))
+                                .unwrap_or_else(|| "Linux".into());
+                            let sync = if sys.ntsync { "ntsync" } else { "fsync" };
+                            let hz = app.s.effective_hz(sys);
+                            ui.label(small(format!("{gpu} · {hz} Hz · {sync}")));
+                        }
                     }
                 });
             });
@@ -1742,11 +1746,15 @@ fn game_status_card(app: &App, ui: &mut egui::Ui, g: &Game, cap: Option<u32>) {
 fn recommended_card(app: &mut App, ui: &mut egui::Ui, sys: &crate::system::SystemInfo) {
     card(ui, |ui| {
         section_title(ui, "Auto-detected hardware profile");
-        for line in crate::tune::summary(sys, &app.s) {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(ic::CHECK).color(theme::MUTED).size(14.0));
-                ui.add(egui::Label::new(RichText::new(line).color(theme::TEXT)).wrap());
-            });
+        if app.specs_hidden() {
+            ui.label(small("Hidden by Streamer mode."));
+        } else {
+            for line in crate::tune::summary(sys, &app.s) {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(ic::CHECK).color(theme::MUTED).size(14.0));
+                    ui.add(egui::Label::new(RichText::new(line).color(theme::TEXT)).wrap());
+                });
+            }
         }
     });
 }
@@ -1785,6 +1793,16 @@ fn your_pc_card(app: &App, ui: &mut egui::Ui, sys: &crate::system::SystemInfo) {
             .unwrap_or_else(|| "Unknown".into());
         let hz = format!("{} Hz", app.s.effective_hz(sys));
 
+        let (gpu_value, ram, cpu, hz) = if app.specs_hidden() {
+            (
+                "Hidden".to_string(),
+                "Hidden".to_string(),
+                "Hidden".to_string(),
+                "Hidden".to_string(),
+            )
+        } else {
+            (gpu_value, ram, cpu, hz)
+        };
         let items = [
             ("Graphics card", gpu_value),
             ("System RAM", ram),
@@ -1961,8 +1979,13 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
         let cap_text = eff
             .map(|c| format!("{c} fps"))
             .unwrap_or_else(|| "Uncapped".into());
+        let hz_text = if app.specs_hidden() {
+            "hidden".to_string()
+        } else {
+            format!("{hz} Hz")
+        };
         ui.label(small(format!(
-            "Display: {hz} Hz ({}) · Effective limit: {cap_text}",
+            "Display: {hz_text} ({}) · Effective limit: {cap_text}",
             if app.s.vrr { "VRR" } else { "fixed" }
         )));
         ui.add_space(4.0);
@@ -4536,7 +4559,12 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 .checkbox(&mut app.s.auto_import_stores, "Automatically import installed Steam and Heroic games on startup")
                 .changed();
             let detected_hz = app.system.as_ref().and_then(|s| s.refresh_hz).unwrap_or(60);
-            row(ui, "Monitor refresh rate", &format!("Auto-detect uses the {detected_hz} Hz detected for this display. Used for smart FPS caps."), |ui| {
+            let hz_help = if app.specs_hidden() {
+                "Auto-detect reads the display's refresh rate. Used for smart FPS caps.".to_string()
+            } else {
+                format!("Auto-detect uses the {detected_hz} Hz detected for this display. Used for smart FPS caps.")
+            };
+            row(ui, "Monitor refresh rate", &hz_help, |ui| {
                 changed |= ui
                     .add(
                         egui::DragValue::new(&mut app.s.refresh_hz)
@@ -4603,6 +4631,14 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                         .changed();
                 },
             );
+            ui.add_enabled_ui(app.s.streamer_mode, |ui| {
+                changed |= ui
+                    .checkbox(&mut app.s.hide_specs, "Hide system specs too")
+                    .changed();
+                ui.label(small(
+                    "CPU, GPU, RAM and refresh rate read Hidden in the top bar, the Overview and the tuning cards.",
+                ));
+            });
             if app.s.streamer_mode {
                 ui.label(small(
                     "Account names read Account, and paths under your home folder show as ~.",

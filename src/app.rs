@@ -2946,6 +2946,13 @@ fn legend_printed_error(epic: bool, log: &[String]) -> Option<String> {
 }
 
 /// The Epic account name the UI should show: a neutral label in streamer mode.
+impl App {
+    /// True when streamer mode is on and its "hide system specs" sub-option is ticked.
+    pub fn specs_hidden(&self) -> bool {
+        self.s.streamer_mode && self.s.hide_specs
+    }
+}
+
 pub fn shown_account_label(app: &App) -> Option<String> {
     app.epic_account
         .clone()
