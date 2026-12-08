@@ -2937,6 +2937,13 @@ fn legend_printed_error(epic: bool, log: &[String]) -> Option<String> {
     last_error_line(log)
 }
 
+/// The Epic account name the UI should show: a neutral label in streamer mode.
+pub fn shown_account_label(app: &App) -> Option<String> {
+    app.epic_account
+        .clone()
+        .map(|name| if app.s.streamer_mode { "Account".to_string() } else { name })
+}
+
 /// The last line a tool marked as an error, with its `[cli] ` prefix removed.
 /// legendary prints one of these when an update check finds nothing to do.
 fn log_says_up_to_date(log: &[String]) -> bool {

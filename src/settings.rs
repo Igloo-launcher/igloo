@@ -196,6 +196,10 @@ pub struct Settings {
     /// Off by default so a plain install never touches the network for decoration.
     #[serde(default)]
     pub fetch_icons: bool,
+    /// Hides account names and anything that points at your home folder, for
+    /// screenshots and streams. Off by default.
+    #[serde(default)]
+    pub streamer_mode: bool,
     /// SteamGridDB API key (free, from steamgriddb.com/profile/preferences/api).
     #[serde(default)]
     pub steamgriddb_key: String,
@@ -232,6 +236,7 @@ impl Default for Settings {
             auto_tune_on_add: true,
             auto_import_stores: true,
             fetch_art: true,
+            streamer_mode: false,
             fetch_icons: false,
             steamgriddb_key: String::new(),
             epic_path: String::new(),

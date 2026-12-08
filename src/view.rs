@@ -2256,7 +2256,7 @@ fn launch_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
 }
 
 fn log_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
-    let lines: Vec<String> = if let Some((jid, j)) = &app.job {
+    let mut lines: Vec<String> = if let Some((jid, j)) = &app.job {
         if jid == &g.id {
             j.lock().unwrap().log.clone()
         } else {
@@ -2265,6 +2265,10 @@ fn log_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
     } else {
         read_saved_log(&g.id)
     };
+    // Live lines have not been through the log writer's scrubbing yet.
+    if app.s.streamer_mode {
+        lines = lines.iter().map(|l| crate::paths::scrub(l)).collect();
+    }
 
     card(ui, |ui| {
         ui.horizontal(|ui| {
@@ -3273,9 +3277,7 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         let mut titles = ui.vertical(|ui| {
             ui.label(theme::bold("Stores").size(22.0));
-            let who = app
-                .epic_account
-                .clone()
+            let who = crate::app::shown_account_label(app)
                 .map(|a| format!(" · signed in as {a}"))
                 .unwrap_or_default();
             ui.label(small(format!(
@@ -3288,8 +3290,8 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // Account switcher: the real sign-in lives in the browser, saved logins
             // swap with one click.
-            let (chip, hover) = match app.epic_account.clone() {
-                Some(name) => (with(ic::USER_CIRCLE, &name), "Switch or add Epic accounts"),
+            let (chip, hover) = match crate::app::shown_account_label(app) {
+                Some(name) => (with(ic::USER_CIRCLE, name.as_str()), "Switch or add Epic accounts"),
                 None => (with(ic::USER_CIRCLE, "Sign in"), "Sign in to Epic Games"),
             };
             // Same button style as Refresh so it clearly reads as clickable; the
@@ -3305,7 +3307,7 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                 if let Some(name) = crate::epic::account() {
                     app.epic_account = Some(name);
                 }
-                if let Some(name) = app.epic_account.clone() {
+                if let Some(name) = crate::app::shown_account_label(app) {
                     ui.label(small(format!("Signed in as {name}")));
                     ui.separator();
                 }
@@ -3317,7 +3319,12 @@ fn epic_page(app: &mut App, ui: &mut egui::Ui) {
                     if !id.is_empty() && current.as_deref() == Some(id.as_str()) {
                         continue;
                     }
-                    if ui.button(with(ic::USER_CIRCLE, display)).clicked() {
+                    let label = if app.s.streamer_mode {
+                        "Saved account".to_string()
+                    } else {
+                        display.clone()
+                    };
+                    if ui.button(with(ic::USER_CIRCLE, label.as_str())).clicked() {
                         app.epic_switch_account(slug, &ctx);
                         ui.close();
                     }
@@ -4541,6 +4548,27 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(10.0);
 
         card(ui, |ui| {
+            section_title(ui, "Streamer mode");
+            row(
+                ui,
+                "Hide personal details",
+                "Shows the Epic account as Account, and hides your home folder in paths and live logs. For screenshots and streams.",
+                |ui| {
+                    changed |= ui
+                        .checkbox(&mut app.s.streamer_mode, "Hide personal details")
+                        .changed();
+                },
+            );
+            if app.s.streamer_mode {
+                ui.label(small(
+                    "Account names read Account, and paths under your home folder show as ~.",
+                ));
+            }
+        });
+
+        ui.add_space(10.0);
+
+        card(ui, |ui| {
             section_title(ui, "Cover art");
             changed |= ui
                 .checkbox(
@@ -4602,7 +4630,10 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
             check_line(
                 ui,
                 Some(match crate::epic::account() {
-                    Some(a) => Ok(format!("Signed in as {a}")),
+                    Some(_) => Ok(format!(
+                        "Signed in as {}",
+                        crate::app::shown_account_label(app).unwrap_or_else(|| "Account".into())
+                    )),
                     None => Err("No Epic login yet. Run `legendary auth` once in a terminal.".into()),
                 }),
             );
