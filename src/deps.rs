@@ -46,6 +46,7 @@ pub enum Dep {
     Ffmpeg,
     Curl,
     Tar,
+    SevenZip,
 }
 
 impl Dep {
@@ -60,6 +61,7 @@ impl Dep {
             Dep::Ffmpeg => "ffmpeg",
             Dep::Curl => "curl",
             Dep::Tar => "tar",
+            Dep::SevenZip => "7z",
         }
     }
 
@@ -73,6 +75,7 @@ impl Dep {
             Dep::Ffmpeg => "FFmpeg",
             Dep::Curl => "curl",
             Dep::Tar => "tar",
+            Dep::SevenZip => "7-Zip",
         }
     }
 
@@ -87,6 +90,7 @@ impl Dep {
             Dep::Ffmpeg => "cover art and banners cannot be downloaded",
             Dep::Curl => "downloads, cover art and ratings do not work",
             Dep::Tar => "Proton releases cannot be unpacked",
+            Dep::SevenZip => "OptiScaler cannot be downloaded (it ships as a .7z)",
         }
     }
 
@@ -104,6 +108,9 @@ impl Dep {
             (Dep::Ffmpeg, _) => "ffmpeg",
             (Dep::Curl, _) => "curl",
             (Dep::Tar, _) => "tar",
+            (Dep::SevenZip, Manager::Apt) => "p7zip-full",
+            (Dep::SevenZip, Manager::Dnf) => "p7zip-plugins",
+            (Dep::SevenZip, _) => "7zip",
         })
     }
 
@@ -118,12 +125,14 @@ impl Dep {
             Dep::Ffmpeg => "https://ffmpeg.org/download.html",
             Dep::Curl => "https://curl.se",
             Dep::Tar => "https://www.gnu.org/software/tar",
+            Dep::SevenZip => "https://www.7-zip.org",
         }
     }
 
     pub fn present(self) -> bool {
         match self {
             Dep::Umu => crate::runner::umu_run().is_some(),
+            Dep::SevenZip => seven_zip().is_some(),
             _ => crate::runner::which(self.bin()).is_some(),
         }
     }
@@ -140,6 +149,11 @@ impl Dep {
         v.push(pkg.to_string());
         Some(v)
     }
+}
+
+/// Any 7-Zip build: p7zip ships `7z`/`7za`/`7zr`, the upstream port ships `7zz`.
+pub fn seven_zip() -> Option<std::path::PathBuf> {
+    ["7z", "7zz", "7za", "7zr"].into_iter().find_map(crate::runner::which)
 }
 
 pub fn in_flatpak() -> bool {

@@ -2080,6 +2080,22 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
                 ui.label(small(
                     "Original DLLs are backed up automatically and restored when OptiScaler is turned off.",
                 ));
+                if crate::optiscaler::find_source(&app.s.optiscaler_path).is_none() {
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(small(
+                            "OptiScaler is not downloaded yet, so nothing is deployed when the game starts.",
+                        ))
+                        .wrap(),
+                    );
+                    optiscaler_download(app, ui);
+                }
+                ui.add(
+                    egui::Label::new(small(
+                        "Single-player only: anti-cheat in online games can ban accounts for injected DLLs.",
+                    ))
+                    .wrap(),
+                );
             }
         });
     }
@@ -4478,6 +4494,7 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                     None => Err("OptiScaler.dll not found (optional: set a path or drop it in ~/.local/share/optiscaler).".into()),
                 }),
             );
+            optiscaler_download(app, ui);
             ui.add_space(4.0);
 
             row(ui, "Lossless.dll path", "Auto-detected from Steam if Lossless Scaling is installed.", |ui| {
@@ -4906,6 +4923,34 @@ fn missing_dep(app: &mut App, ui: &mut egui::Ui, dep: crate::deps::Dep) {
             ui.label(small("Your distro has no package Igloo can install. Get it from"));
             ui.hyperlink(dep.homepage());
         });
+    }
+}
+
+/// Download / update button for the OptiScaler release Igloo keeps in its data
+/// folder. A custom path in Settings takes precedence over it.
+fn optiscaler_download(app: &mut App, ui: &mut egui::Ui) {
+    if app.opti_dl.is_some() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(small("Downloading OptiScaler (about 70 MB)…"));
+        });
+        return;
+    }
+    if crate::deps::seven_zip().is_none() {
+        missing_dep(app, ui, crate::deps::Dep::SevenZip);
+        return;
+    }
+    let ours = crate::paths::data_root().join("optiscaler");
+    let label = match crate::optiscaler::installed_version(&ours) {
+        Some(v) => format!("Update OptiScaler (have {v})"),
+        None => "Download OptiScaler".to_string(),
+    };
+    if ui
+        .add(secondary(&with(ic::DOWNLOAD, &label)))
+        .on_hover_text("The latest release from github.com/optiscaler/OptiScaler (GPL-3.0).")
+        .clicked()
+    {
+        app.download_optiscaler();
     }
 }
 

@@ -209,10 +209,10 @@ fn launch_game_inner(
 
     // 1. OptiScaler deployment / clean removal for Windows DX12/DX11 games.
     if !game.native {
-        let game_dir = game.exe.parent().unwrap_or(&cwd);
+        let game_dir = crate::optiscaler::deploy_dir(&game.exe);
         let src = crate::optiscaler::find_source(&settings.optiscaler_path);
         match crate::optiscaler::sync(
-            game_dir,
+            &game_dir,
             game.perf.optiscaler,
             game.perf.optiscaler_proxy,
             src.as_deref(),

@@ -264,6 +264,8 @@ pub struct App {
     protondb_rx: Option<Receiver<(u64, Result<crate::protondb::Summary, String>)>>,
     /// A running tool install (pkexec + the host package manager), one at a time.
     pub dep_install: Option<(crate::deps::Dep, Receiver<Result<(), String>>)>,
+    /// A running OptiScaler release download; answers with the release tag.
+    pub opti_dl: Option<Receiver<Result<String, String>>>,
     /// Steam app ids resolved by title for games the library has no id for (an
     /// Epic title that was never imported from Steam). `None` means "asked and
     /// there is no Steam twin", so the page does not ask again.
@@ -395,6 +397,7 @@ impl App {
             protondb_missing: std::collections::HashSet::new(),
             protondb_rx: None,
             dep_install: None,
+            opti_dl: None,
             appid_cache: HashMap::new(),
             appid_pending: std::collections::HashSet::new(),
             appid_rx: None,
@@ -869,6 +872,20 @@ impl App {
             let _ = tx.send(res);
         });
         self.dep_install = Some((dep, rx));
+    }
+
+    /// Downloads the newest OptiScaler release into `data_root/optiscaler`, where
+    /// `optiscaler::find_source` already looks, in the background.
+    pub fn download_optiscaler(&mut self) {
+        if self.opti_dl.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let dest = crate::paths::data_root().join("optiscaler");
+            let _ = tx.send(crate::optiscaler::download_latest(&dest));
+        });
+        self.opti_dl = Some(rx);
     }
 
     /// Re-reads which tools are in PATH, after an install.
@@ -2443,6 +2460,23 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
             }
         }
 
+        if let Some(rx) = &self.opti_dl {
+            let res = match rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("the download stopped unexpectedly.".into()))
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            };
+            if let Some(res) = res {
+                self.opti_dl = None;
+                match res {
+                    Ok(tag) => self.notify(format!("OptiScaler {tag} downloaded."), false),
+                    Err(e) => self.notify(format!("Could not download OptiScaler: {e}"), true),
+                }
+            }
+        }
+
         if let Some((dep, rx)) = &self.dep_install {
             let dep = *dep;
             let res = match rx.try_recv() {
@@ -2840,9 +2874,9 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
                         self.proton_releases = (1..=7)
                             .map(|i| crate::proton_dl::Release {
                                 source: src,
-                                tag: format!("cachyos-11.0-2026120{i}-nightly"),
+                                tag: format!("cachyos-10.0-2026110{i}-slr"),
                                 asset_name: format!(
-                                    "proton-cachyos-11.0-2026120{i}-x86_64_v3-llvm.tar.xz"
+                                    "proton-cachyos-10.0-2026110{i}-slr-x86_64_v3.tar.xz"
                                 ),
                                 url: String::new(),
                                 size: 300_000_000 + i as u64 * 1_048_576,
