@@ -1,14 +1,17 @@
 # Flathub manifest. Builds Igloo from source with the Rust SDK extension and the
 # crates vendored in cargo-sources.json, so the build needs no network.
-app-id: io.github.Igloo_launcher.Igloo
+id: io.github.Igloo_launcher.Igloo
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
 command: igloo
+
 finish-args:
   - --share=ipc
   - --share=network
-  # /dev/ntsync is how Proton synchronises threads; the app also probes dri.
+  # /dev/ntsync is how Proton synchronises threads; the app also probes the GPU.
   - --device=all
   - --socket=wayland
   - --socket=fallback-x11
@@ -17,14 +20,16 @@ finish-args:
   - --filesystem=host
   # GameMode's D-Bus interface, same as Lutris and Heroic use.
   - --talk-name=com.feralinteractive.GameMode
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/igloo/cargo
+    CARGO_BUILD_JOBS: '2'
+
 modules:
   - name: igloo
     buildsystem: simple
-    build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin
-      env:
-        CARGO_HOME: /run/build/igloo/cargo
-        CARGO_BUILD_JOBS: '2'
     build-commands:
       - cargo build --release --offline --locked
       - install -Dm755 target/release/igloo /app/bin/igloo
@@ -32,6 +37,8 @@ modules:
         /app/share/applications/io.github.Igloo_launcher.Igloo.desktop
       - install -Dm644 packaging/igloo.png
         /app/share/icons/hicolor/256x256/apps/io.github.Igloo_launcher.Igloo.png
+      - install -Dm644 packaging/flathub/igloo-512.png
+        /app/share/icons/hicolor/512x512/apps/io.github.Igloo_launcher.Igloo.png
       - install -Dm644 packaging/flathub/io.github.Igloo_launcher.Igloo.metainfo.xml
         /app/share/metainfo/io.github.Igloo_launcher.Igloo.metainfo.xml
       - install -Dm644 LICENSE /app/share/licenses/io.github.Igloo_launcher.Igloo/LICENSE

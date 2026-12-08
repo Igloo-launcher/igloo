@@ -224,7 +224,7 @@ mod tests {
     #[test]
     #[ignore]
     fn dump_icons() {
-        for size in [16u32, 24, 32, 48, 64, 128, 256] {
+        for size in [16u32, 24, 32, 48, 64, 128, 256, 512] {
             let px = icon_rgba(size);
             let path = std::env::temp_dir().join(format!("igloo-icon-{size}.png"));
             crate::app::write_png(&path, size, size, &px).unwrap();
