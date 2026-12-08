@@ -4259,6 +4259,38 @@ fn row_line(ui: &mut egui::Ui) {
     ui.add_space(8.0);
 }
 
+/// A path text field. In streamer mode it shows a masked path and refuses edits, so a
+/// screenshot can never carry the user's home folder.
+fn path_field(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    value: &mut String,
+    hint: &str,
+    mono: bool,
+    hidden: bool,
+) -> bool {
+    if hidden {
+        let shown = if value.trim().is_empty() {
+            hint.to_string()
+        } else {
+            crate::paths::scrub(value)
+        };
+        let mut text = egui::RichText::new(shown).color(theme::MUTED);
+        if mono {
+            text = text.monospace();
+        }
+        ui.add_sized(size, egui::Label::new(text))
+            .on_hover_text("Hidden by Streamer mode. Turn it off in Settings to edit this path.");
+        false
+    } else {
+        let mut edit = egui::TextEdit::singleline(value).hint_text(hint);
+        if mono {
+            edit = edit.font(egui::TextStyle::Monospace);
+        }
+        ui.add_sized(size, edit).changed()
+    }
+}
+
 fn settings_page(app: &mut App, ui: &mut egui::Ui) {
     ui.label(theme::bold("Settings").size(26.0));
     ui.label(small("Clean Linux runner, display, and automatic hardware tuning preferences."));
@@ -4357,13 +4389,17 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(4.0);
 
             row(ui, "Default prefixes folder", "Leave blank for ~/.local/share/igloo/prefixes.", |ui| {
-                changed |= ui
-                    .add_sized(
-                        [CTRL_W, 32.0],
-                        egui::TextEdit::singleline(&mut app.s.prefixes_dir)
-                            .hint_text("Default XDG data folder"),
-                    )
-                    .changed();
+                changed |= {
+                let hidden = app.s.streamer_mode;
+                path_field(
+                    ui,
+                    egui::vec2(CTRL_W, 32.0),
+                    &mut app.s.prefixes_dir,
+                    "Default XDG data folder",
+                    false,
+                    hidden,
+                )
+            };
                 if ui.add(secondary("Browse…")).clicked() {
                     app.pick(
                         Target::PrefixesDir,
@@ -4378,13 +4414,17 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(4.0);
 
             row(ui, "OptiScaler DLL / folder", "Optional path to OptiScaler.dll for upscaler injection.", |ui| {
-                changed |= ui
-                    .add_sized(
-                        [CTRL_W, 32.0],
-                        egui::TextEdit::singleline(&mut app.s.optiscaler_path)
-                            .hint_text("~/.local/share/optiscaler"),
-                    )
-                    .changed();
+                changed |= {
+                let hidden = app.s.streamer_mode;
+                path_field(
+                    ui,
+                    egui::vec2(CTRL_W, 32.0),
+                    &mut app.s.optiscaler_path,
+                    "~/.local/share/optiscaler",
+                    false,
+                    hidden,
+                )
+            };
                 if ui.add(secondary("Browse…")).clicked() {
                     app.pick(
                         Target::OptiScalerPath,
@@ -4409,13 +4449,17 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(4.0);
 
             row(ui, "Lossless.dll path", "Auto-detected from Steam if Lossless Scaling is installed.", |ui| {
-                changed |= ui
-                    .add_sized(
-                        [CTRL_W, 32.0],
-                        egui::TextEdit::singleline(&mut app.s.lsfg_dll)
-                            .hint_text("Auto-detect"),
-                    )
-                    .changed();
+                changed |= {
+                let hidden = app.s.streamer_mode;
+                path_field(
+                    ui,
+                    egui::vec2(CTRL_W, 32.0),
+                    &mut app.s.lsfg_dll,
+                    "Auto-detect",
+                    false,
+                    hidden,
+                )
+            };
                 if ui.add(secondary("Browse…")).clicked() {
                     app.pick(
                         Target::LosslessDll,
@@ -4657,13 +4701,17 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                                 changed = true;
                             }
                         }
-                        changed |= egui::TextEdit::singleline(&mut app.s.epic_install_dir)
-                            .hint_text("~/Games/Epic")
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(CTRL_W - 96.0)
-                            .show(ui)
-                            .response
-                            .changed();
+                        changed |= {
+                            let hidden = app.s.streamer_mode;
+                            path_field(
+                                ui,
+                                egui::vec2(CTRL_W - 96.0, 20.0),
+                                &mut app.s.epic_install_dir,
+                                "~/Games/Epic",
+                                true,
+                                hidden,
+                            )
+                        };
                     },
                 );
             });
@@ -4688,13 +4736,17 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                                 changed = true;
                             }
                         }
-                        changed |= egui::TextEdit::singleline(&mut app.s.epic_path)
-                            .hint_text("find it automatically")
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(CTRL_W - 96.0)
-                            .show(ui)
-                            .response
-                            .changed();
+                        changed |= {
+                            let hidden = app.s.streamer_mode;
+                            path_field(
+                                ui,
+                                egui::vec2(CTRL_W - 96.0, 20.0),
+                                &mut app.s.epic_path,
+                                "find it automatically",
+                                true,
+                                hidden,
+                            )
+                        };
                     },
                 );
             });
@@ -5193,10 +5245,13 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                     ui.add_space(10.0);
                     ui.label("Install to");
                     ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut base)
-                                .font(egui::TextStyle::Monospace)
-                                .desired_width(370.0),
+                        path_field(
+                            ui,
+                            egui::vec2(370.0, 20.0),
+                            &mut base,
+                            "",
+                            true,
+                            app.s.streamer_mode,
                         );
                         if ui.add(secondary(&with(ic::FOLDER, "Browse…"))).clicked() {
                             app.pick(
@@ -5209,18 +5264,21 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                             );
                         }
                     });
-                    ui.label(small(format!(
+                    ui.label(small(crate::paths::scrub(&format!(
                         "Files land in {}/{}",
                         base.trim().trim_end_matches('/'),
                         folder
-                    )));
+                    ))));
                     ui.add_space(10.0);
                     ui.label("Wine prefix");
                     ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut prefix)
-                                .font(egui::TextStyle::Monospace)
-                                .desired_width(370.0),
+                        path_field(
+                            ui,
+                            egui::vec2(370.0, 20.0),
+                            &mut prefix,
+                            "",
+                            true,
+                            app.s.streamer_mode,
                         );
                         if ui.add(secondary(&with(ic::FOLDER, "Browse…"))).clicked() {
                             app.pick(
@@ -5340,10 +5398,13 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                     ui.add_space(10.0);
                     ui.label("Move to");
                     ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut base)
-                                .font(egui::TextStyle::Monospace)
-                                .desired_width(370.0),
+                        path_field(
+                            ui,
+                            egui::vec2(370.0, 20.0),
+                            &mut base,
+                            "",
+                            true,
+                            app.s.streamer_mode,
                         );
                         if ui.add(secondary(&with(ic::FOLDER, "Browse…"))).clicked() {
                             app.pick(
