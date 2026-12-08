@@ -409,7 +409,7 @@ fn launch_game_inner(
 
     // 5. Optional wrappers: gamemoderun & mangohud.
     if game.perf.mangohud && sys.has_mangohud {
-        cmd = wrap_prefix("mangohud", &cmd);
+        cmd = wrap_mangohud(&cmd);
     }
     if game.perf.gamemode && sys.has_gamemode {
         cmd = wrap_prefix("gamemoderun", &cmd);
@@ -442,8 +442,21 @@ fn launch_game_inner(
     Ok(elapsed.as_secs())
 }
 
+/// `mangohud --dlsym <cmd>`. Wine and Proton load OpenGL with dlopen, which a plain
+/// LD_PRELOAD never hooks, so OpenGL games (Godot, older engines) showed no counter;
+/// `--dlsym` also preloads MangoHud's dlsym shim. Vulkan games are unaffected: they still
+/// pick up the layer through MANGOHUD=1.
+fn wrap_mangohud(cmd: &Command) -> Command {
+    wrap_prefix_args("mangohud", &["--dlsym"], cmd)
+}
+
 fn wrap_prefix(wrapper: &str, cmd: &Command) -> Command {
+    wrap_prefix_args(wrapper, &[], cmd)
+}
+
+fn wrap_prefix_args(wrapper: &str, extra: &[&str], cmd: &Command) -> Command {
     let mut wrapped = Command::new(wrapper);
+    wrapped.args(extra);
     wrapped.arg(cmd.get_program());
     wrapped.args(cmd.get_args());
     if let Some(d) = cmd.get_current_dir() {
@@ -465,6 +478,18 @@ fn wrap_prefix(wrapper: &str, cmd: &Command) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mangohud_wrap_uses_dlsym_and_keeps_env() {
+        let mut c = Command::new("legendary");
+        c.args(["launch", "app"]).env("GAMEID", "umu-0");
+        let w = wrap_mangohud(&c);
+        assert_eq!(w.get_program(), "mangohud");
+        let args: Vec<_> = w.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        // Without --dlsym the OpenGL hook never fires under Wine (Brotato showed nothing).
+        assert_eq!(args, ["--dlsym", "legendary", "launch", "app"]);
+        assert!(w.get_envs().any(|(k, v)| k == "GAMEID" && v == Some("umu-0".as_ref())));
+    }
 
     #[test]
     fn split_args_handles_quotes_and_spaces() {

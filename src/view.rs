@@ -1945,8 +1945,22 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
         } else {
             ui.add(egui::Label::new(small(
                 "MangoHud is not installed, so the counter cannot be shown yet. \
-                 Install the 'mangohud' package and it appears here.",
+                 Igloo can install it for you; your system asks for your password.",
             )).wrap());
+            ui.add_space(6.0);
+            if std::env::var_os("FLATPAK_ID").is_some() {
+                ui.add(egui::Label::new(small(
+                    "Inside the Flatpak, install it with: flatpak install flathub \
+                     org.freedesktop.Platform.VulkanLayer.MangoHud",
+                )).wrap());
+            } else if app.mangohud_install_rx.is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Installing MangoHud…");
+                });
+            } else if ui.add(secondary(&with(ic::DOWNLOAD, "Install MangoHud"))).clicked() {
+                app.install_mangohud();
+            }
         }
     });
 

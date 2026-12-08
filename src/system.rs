@@ -359,6 +359,30 @@ pub fn short_hw_name(name: &str) -> String {
     n.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The command that installs a package through the host's package manager, run with
+/// pkexec so the desktop asks for the password. `has` says whether a binary exists;
+/// it is a parameter so the choice can be tested without the real system.
+pub fn package_install_cmd(pkg: &str, has: impl Fn(&str) -> bool) -> Option<Vec<String>> {
+    if !has("pkexec") {
+        return None;
+    }
+    let tail: &[&str] = if has("apt-get") {
+        &["apt-get", "install", "-y"]
+    } else if has("dnf") {
+        &["dnf", "install", "-y"]
+    } else if has("pacman") {
+        &["pacman", "-S", "--noconfirm", "--needed"]
+    } else if has("zypper") {
+        &["zypper", "--non-interactive", "install"]
+    } else {
+        return None;
+    };
+    let mut v = vec!["pkexec".to_string()];
+    v.extend(tail.iter().map(|s| s.to_string()));
+    v.push(pkg.to_string());
+    Some(v)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,5 +466,21 @@ mod tests {
         edid[54..72].copy_from_slice(&[0u8; 18]);
         edid[72..90].copy_from_slice(&[0, 0, 0x41, 0x2f, 0x2f, 0x2f, 0x2f, 0x2f, 0x01, 0x23, 0x0a, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20]);
         assert_eq!(parse_edid_hz(&edid), None);
+    }
+
+    #[test]
+    fn package_install_picks_the_host_manager() {
+        let only = |names: &'static [&'static str]| move |c: &str| names.contains(&c);
+        assert_eq!(
+            package_install_cmd("mangohud", only(&["pkexec", "apt-get"])).unwrap().join(" "),
+            "pkexec apt-get install -y mangohud"
+        );
+        assert_eq!(
+            package_install_cmd("mangohud", only(&["pkexec", "pacman"])).unwrap().join(" "),
+            "pkexec pacman -S --noconfirm --needed mangohud"
+        );
+        // No pkexec, or no known manager: nothing to offer rather than a broken button.
+        assert!(package_install_cmd("mangohud", only(&["apt-get"])).is_none());
+        assert!(package_install_cmd("mangohud", only(&["pkexec"])).is_none());
     }
 }

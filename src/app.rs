@@ -262,6 +262,8 @@ pub struct App {
     /// App ids ProtonDB had no answer for, so the UI can stop spinning and say so.
     pub protondb_missing: std::collections::HashSet<u64>,
     protondb_rx: Option<Receiver<(u64, Result<crate::protondb::Summary, String>)>>,
+    /// A running "Install MangoHud" (pkexec + the host package manager).
+    pub mangohud_install_rx: Option<Receiver<Result<(), String>>>,
     /// Steam app ids resolved by title for games the library has no id for (an
     /// Epic title that was never imported from Steam). `None` means "asked and
     /// there is no Steam twin", so the page does not ask again.
@@ -392,6 +394,7 @@ impl App {
             protondb_pending: std::collections::HashSet::new(),
             protondb_missing: std::collections::HashSet::new(),
             protondb_rx: None,
+            mangohud_install_rx: None,
             appid_cache: HashMap::new(),
             appid_pending: std::collections::HashSet::new(),
             appid_rx: None,
@@ -825,6 +828,40 @@ impl App {
         self.epic_info.clear();
         self.notify("Signed out of Epic. Saved accounts stay in the account menu.", false);
         self.epic_refresh(ctx);
+    }
+
+    /// Installs MangoHud through the host package manager in the background, then
+    /// re-checks PATH so the FPS counter switch unlocks without a restart.
+    pub fn install_mangohud(&mut self) {
+        if self.mangohud_install_rx.is_some() {
+            return;
+        }
+        let Some(cmd) =
+            crate::system::package_install_cmd("mangohud", |c| crate::runner::which(c).is_some())
+        else {
+            self.notify("No supported package manager found. Install the 'mangohud' package yourself.", true);
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = match std::process::Command::new(&cmd[0]).args(&cmd[1..]).stdin(std::process::Stdio::null()).output() {
+                Ok(o) if o.status.success() => Ok(()),
+                Ok(o) => {
+                    let err = String::from_utf8_lossy(&o.stderr);
+                    let line = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+                    Err(if o.status.code() == Some(126) || o.status.code() == Some(127) {
+                        "The password prompt was cancelled.".to_string()
+                    } else if line.is_empty() {
+                        format!("{} exited with {}", cmd[1], o.status)
+                    } else {
+                        line
+                    })
+                }
+                Err(e) => Err(e.to_string()),
+            };
+            let _ = tx.send(res);
+        });
+        self.mangohud_install_rx = Some(rx);
     }
 
     pub fn notify(&mut self, msg: impl Into<String>, error: bool) {
@@ -2391,6 +2428,28 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
             if let Ok(res) = rx.try_recv() {
                 self.anticheat = res.ok();
                 self.anticheat_rx = None;
+            }
+        }
+
+        if let Some(rx) = &self.mangohud_install_rx {
+            let res = match rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("The install stopped unexpectedly.".into()))
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            };
+            if let Some(res) = res {
+                self.mangohud_install_rx = None;
+                let found = crate::runner::which("mangohud").is_some();
+                if let Some(sys) = self.system.as_mut() {
+                    sys.has_mangohud = found;
+                }
+                match res {
+                    Ok(()) if found => self.notify("MangoHud installed. The FPS counter can be switched on now.", false),
+                    Ok(()) => self.notify("The package installed, but mangohud is still not in PATH.", true),
+                    Err(e) => self.notify(format!("Could not install MangoHud: {e}"), true),
+                }
             }
         }
 
