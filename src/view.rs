@@ -4293,16 +4293,18 @@ fn path_field(
     hidden: bool,
 ) -> bool {
     if hidden {
-        let shown = if value.trim().is_empty() {
-            hint.to_string()
-        } else {
-            crate::paths::scrub(value)
-        };
-        let mut text = egui::RichText::new(shown).color(theme::MUTED);
+        // Same framed box as the editable field, just read-only, so the row keeps its
+        // shape and a long path is clipped inside the box instead of spilling left
+        // over the row's description.
+        let mut shown = crate::paths::scrub(value);
+        let mut edit = egui::TextEdit::singleline(&mut shown)
+            .hint_text(hint)
+            .interactive(false)
+            .text_color(theme::MUTED);
         if mono {
-            text = text.monospace();
+            edit = edit.font(egui::TextStyle::Monospace);
         }
-        ui.add_sized(size, egui::Label::new(text))
+        ui.add_sized(size, edit)
             .on_hover_text("Hidden by Streamer mode. Turn it off in Settings to edit this path.");
         false
     } else {
@@ -4621,29 +4623,30 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
 
         card(ui, |ui| {
             section_title(ui, "Streamer mode");
-            row(
-                ui,
-                "Hide personal details",
-                "Shows the Epic account as Account, and hides your home folder in paths and live logs. For screenshots and streams.",
-                |ui| {
-                    changed |= ui
-                        .checkbox(&mut app.s.streamer_mode, "Hide personal details")
-                        .changed();
-                },
+            changed |= ui
+                .checkbox(&mut app.s.streamer_mode, "Hide personal details")
+                .changed();
+            ui.add(
+                egui::Label::new(small(
+                    "The Epic account reads Account, and your home folder shows as ~ in paths, \
+                     live logs and notices. Path fields are read-only while this is on. For \
+                     screenshots and streams.",
+                ))
+                .wrap(),
             );
+            ui.add_space(6.0);
             ui.add_enabled_ui(app.s.streamer_mode, |ui| {
                 changed |= ui
                     .checkbox(&mut app.s.hide_specs, "Hide system specs too")
                     .changed();
-                ui.label(small(
-                    "CPU, GPU, RAM and refresh rate read Hidden in the top bar, the Overview and the tuning cards.",
-                ));
+                ui.add(
+                    egui::Label::new(small(
+                        "CPU, GPU, RAM and refresh rate read Hidden in the top bar, the Overview \
+                         and the tuning cards. Needs Hide personal details.",
+                    ))
+                    .wrap(),
+                );
             });
-            if app.s.streamer_mode {
-                ui.label(small(
-                    "Account names read Account, and paths under your home folder show as ~.",
-                ));
-            }
         });
 
         ui.add_space(10.0);
@@ -4719,72 +4722,52 @@ fn settings_page(app: &mut App, ui: &mut egui::Ui) {
             );
             ui.add_space(6.0);
             row(ui, "Install folder", "Where Epic games are installed. Empty uses ~/Games/Epic.", |ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(CTRL_W, 32.0),
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| {
-                        if ui
-                            .add_sized([88.0, 32.0], secondary(&with(ic::FOLDER, "Browse…")))
-                            .clicked()
-                        {
-                            if let Some(p) = crate::dialogs::pick(
-                                crate::dialogs::PickKind::Folder,
-                                "Choose the folder Epic games are installed to",
-                                None,
-                                None,
-                            ) {
-                                app.s.epic_install_dir = p.display().to_string();
-                                changed = true;
-                            }
-                        }
-                        changed |= {
-                            let hidden = app.s.streamer_mode;
-                            path_field(
-                                ui,
-                                egui::vec2(CTRL_W - 96.0, 20.0),
-                                &mut app.s.epic_install_dir,
-                                "~/Games/Epic",
-                                true,
-                                hidden,
-                            )
-                        };
-                    },
-                );
+                changed |= {
+                    let hidden = app.s.streamer_mode;
+                    path_field(
+                        ui,
+                        egui::vec2(CTRL_W, 32.0),
+                        &mut app.s.epic_install_dir,
+                        "~/Games/Epic",
+                        false,
+                        hidden,
+                    )
+                };
+                if ui.add(secondary("Browse…")).clicked() {
+                    if let Some(p) = crate::dialogs::pick(
+                        crate::dialogs::PickKind::Folder,
+                        "Choose the folder Epic games are installed to",
+                        None,
+                        None,
+                    ) {
+                        app.s.epic_install_dir = p.display().to_string();
+                        changed = true;
+                    }
+                }
             });
             row(ui, "legendary path", "Only needed when it is not on PATH.", |ui| {
-                // Lay this row out inside exactly CTRL_W from the right, so the button's right
-                // edge matches the fields above instead of overrunning the column.
-                ui.allocate_ui_with_layout(
-                    egui::vec2(CTRL_W, 32.0),
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| {
-                        if ui
-                            .add_sized([88.0, 32.0], secondary(&with(ic::FOLDER, "Browse…")))
-                            .clicked()
-                        {
-                            if let Some(p) = crate::dialogs::pick(
-                                crate::dialogs::PickKind::File,
-                                "Choose the legendary binary",
-                                None,
-                                None,
-                            ) {
-                                app.s.epic_path = p.display().to_string();
-                                changed = true;
-                            }
-                        }
-                        changed |= {
-                            let hidden = app.s.streamer_mode;
-                            path_field(
-                                ui,
-                                egui::vec2(CTRL_W - 96.0, 20.0),
-                                &mut app.s.epic_path,
-                                "find it automatically",
-                                true,
-                                hidden,
-                            )
-                        };
-                    },
-                );
+                changed |= {
+                    let hidden = app.s.streamer_mode;
+                    path_field(
+                        ui,
+                        egui::vec2(CTRL_W, 32.0),
+                        &mut app.s.epic_path,
+                        "find it automatically",
+                        false,
+                        hidden,
+                    )
+                };
+                if ui.add(secondary("Browse…")).clicked() {
+                    if let Some(p) = crate::dialogs::pick(
+                        crate::dialogs::PickKind::File,
+                        "Choose the legendary binary",
+                        None,
+                        None,
+                    ) {
+                        app.s.epic_path = p.display().to_string();
+                        changed = true;
+                    }
+                }
             });
             // Verification aid for self-shots: scroll this card into view so the screenshot can
             // prove it renders. Never active in normal use.
@@ -5283,7 +5266,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                     ui.horizontal(|ui| {
                         path_field(
                             ui,
-                            egui::vec2(370.0, 20.0),
+                            egui::vec2(370.0, 32.0),
                             &mut base,
                             "",
                             true,
@@ -5310,7 +5293,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                     ui.horizontal(|ui| {
                         path_field(
                             ui,
-                            egui::vec2(370.0, 20.0),
+                            egui::vec2(370.0, 32.0),
                             &mut prefix,
                             "",
                             true,
@@ -5436,7 +5419,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                     ui.horizontal(|ui| {
                         path_field(
                             ui,
-                            egui::vec2(370.0, 20.0),
+                            egui::vec2(370.0, 32.0),
                             &mut base,
                             "",
                             true,
