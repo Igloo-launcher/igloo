@@ -118,16 +118,14 @@ pub fn summary(sys: &SystemInfo, s: &Settings) -> Vec<String> {
 /// needs its own 32-bit library, so without them those options are switched off for
 /// this launch (the cap then goes through DXVK, the counter through DXVK's HUD).
 /// Returns one line per change so the log and the UI can say why.
-pub fn adapt_32bit(
-    game: &mut Game,
-    sys: &mut SystemInfo,
-    lsfg_runs_32bit: bool,
-) -> Vec<String> {
+pub fn adapt_32bit(game: &mut Game, sys: &mut SystemInfo) -> Vec<String> {
     let mut notes = Vec::new();
-    if game.perf.lsfg.on && !lsfg_runs_32bit {
+    // Even with a 32-bit lsfg-vk layer installed, frame generation cannot reliably
+    // take over a 32-bit game's swapchain (GTA IV black-screens), so it is always off.
+    if game.perf.lsfg.on {
         game.perf.lsfg.on = false;
         notes.push(
-            "32-bit game: the installed lsfg-vk layer is 64-bit only, so frame generation is off for it (lsfg-vk 2.0 with its 32-bit layer, e.g. lib32-lsfg-vk, fixes this)."
+            "32-bit game: lsfg-vk frame generation is off (it does not work in 32-bit games)."
                 .to_string(),
         );
     }
@@ -339,7 +337,7 @@ mod tests {
         game.perf.smart_fps_cap = true;
         game.perf.lsfg.on = true;
         game.perf.lsfg.multiplier = 2;
-        let notes = adapt_32bit(&mut game, &mut sys, false);
+        let notes = adapt_32bit(&mut game, &mut sys);
         assert_eq!(notes.len(), 2);
         assert!(!game.perf.lsfg.on);
         assert!(!uses_mangohud(&game, &sys, &s));
@@ -354,7 +352,7 @@ mod tests {
         sys.has_mangohud32 = true;
         let mut g2 = Game::default();
         g2.perf.mangohud = true;
-        assert!(adapt_32bit(&mut g2, &mut sys, false).is_empty());
+        assert!(adapt_32bit(&mut g2, &mut sys).is_empty());
         assert!(sys.has_mangohud);
     }
 

@@ -130,7 +130,6 @@ pub struct Discovery {
     pub runners: Vec<Runner>,
     pub lsfg_present: bool,
     pub lsfg_dll_present: bool,
-    pub lsfg32: bool,
     pub imported: Vec<crate::importer::ImportedGame>,
 }
 
@@ -153,8 +152,6 @@ pub struct App {
     pub runners: Vec<Runner>,
     pub lsfg_present: bool,
     pub lsfg_dll_present: bool,
-    /// Whether the installed lsfg-vk layer can load into a 32-bit game.
-    pub lsfg32: bool,
     /// 32-bit check per game exe, read once instead of every frame.
     pub exe32: HashMap<PathBuf, bool>,
     discover_rx: Option<Receiver<Discovery>>,
@@ -339,7 +336,6 @@ impl App {
             runners: Vec::new(),
             lsfg_present: false,
             lsfg_dll_present: false,
-            lsfg32: false,
             exe32: HashMap::new(),
             discover_rx: None,
             job: None,
@@ -441,7 +437,6 @@ impl App {
                 runners: crate::runner::discover(),
                 lsfg_present: crate::lsfg::find().is_some(),
                 lsfg_dll_present: crate::lsfg::find_dll().is_some(),
-                lsfg32: crate::lsfg::find().is_some_and(|s| crate::lsfg::runs_in_32bit(&s)),
                 imported: crate::importer::discover_all(),
             };
             let _ = tx.send(d);
@@ -916,7 +911,7 @@ impl App {
             .entry(g.exe.clone())
             .or_insert_with(|| crate::system::exe_is_32bit(&g.exe));
         let mut notes = if is32 {
-            crate::tune::adapt_32bit(&mut game, &mut sys, self.lsfg32)
+            crate::tune::adapt_32bit(&mut game, &mut sys)
         } else {
             Vec::new()
         };
@@ -2173,7 +2168,6 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
                 self.runners = d.runners;
                 self.lsfg_present = d.lsfg_present;
                 self.lsfg_dll_present = d.lsfg_dll_present;
-                self.lsfg32 = d.lsfg32;
                 self.discover_rx = None;
                 if self.s.auto_import_stores {
                     let added = self.merge_imported(d.imported, false);

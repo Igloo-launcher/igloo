@@ -223,11 +223,10 @@ fn launch_game_inner(
         }
     }
 
-    // 32-bit games cannot load the 64-bit lsfg-vk layer or a 64-bit-only MangoHud;
-    // without this the launch claimed both and the game showed neither.
+    // 32-bit games cannot load a 64-bit-only MangoHud, and lsfg-vk does not work in
+    // 32-bit games at all; without this the launch claimed both and the game showed neither.
     if crate::system::exe_is_32bit(&game.exe) {
-        let lsfg32 = crate::lsfg::find().is_some_and(|s| crate::lsfg::runs_in_32bit(&s));
-        for note in crate::tune::adapt_32bit(&mut game, &mut sys, lsfg32) {
+        for note in crate::tune::adapt_32bit(&mut game, &mut sys) {
             jobs::log(&job, note);
         }
     }

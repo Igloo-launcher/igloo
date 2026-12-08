@@ -1918,30 +1918,50 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
     card(ui, |ui| {
         readable_body(ui);
         section_title(ui, "Show FPS");
-        ui.add_enabled_ui(sys.has_mangohud, |ui| {
+        // The counter CAN be drawn for this game? Native 32-bit games get nothing:
+        // MangoHud cannot hook them, and there is no DXVK to fall back to.
+        let counter_possible = sys.has_mangohud && (mangohud_hooks || !g.native);
+        if !counter_possible && perf.mangohud {
+            // No counter can be drawn for this game, so the tick is cleared rather
+            // than left as a dead checkmark the user can never untick.
+            perf.mangohud = false;
+            changed = true;
+        }
+        ui.add_enabled_ui(counter_possible, |ui| {
             changed |= ui
                 .checkbox(&mut perf.mangohud, "Show an FPS counter while playing")
-                .on_disabled_hover_text("mangohud not found in PATH")
+                .on_disabled_hover_text(if sys.has_mangohud {
+                    "MangoHud cannot hook this 32-bit game"
+                } else {
+                    "mangohud not found in PATH"
+                })
                 .changed();
         });
         if perf.mangohud && sys.has_mangohud {
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label("Position");
-                let mut corner = app.s.fps_position;
-                egui::ComboBox::from_id_salt("fps_corner")
-                    .width(150.0)
-                    .selected_text(corner.label())
-                    .show_ui(ui, |ui| {
-                        for c in crate::settings::FpsCorner::ALL {
-                            ui.selectable_value(&mut corner, c, c.label());
-                        }
-                    });
-                if corner != app.s.fps_position {
-                    app.s.fps_position = corner;
-                    app.s.save();
-                }
+            ui.add_enabled_ui(mangohud_hooks, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Position");
+                    let mut corner = app.s.fps_position;
+                    egui::ComboBox::from_id_salt("fps_corner")
+                        .width(150.0)
+                        .selected_text(corner.label())
+                        .show_ui(ui, |ui| {
+                            for c in crate::settings::FpsCorner::ALL {
+                                ui.selectable_value(&mut corner, c, c.label());
+                            }
+                        });
+                    if corner != app.s.fps_position {
+                        app.s.fps_position = corner;
+                        app.s.save();
+                    }
+                });
             });
+            if !mangohud_hooks && !g.native {
+                ui.label(small(
+                    "DXVK's counter is always top-left, so the position does not apply.",
+                ));
+            }
         }
         ui.add_space(4.0);
         if sys.has_mangohud && !mangohud_hooks {
@@ -1990,7 +2010,7 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
         let hz = app.s.effective_hz(&sys);
         let mut eff_perf = perf.clone();
         // The stored tick can still say on for a game that cannot take the layer.
-        if (is32 && !app.lsfg32) || g.native {
+        if is32 || g.native {
             eff_perf.lsfg.on = false;
         }
         let eff = crate::tune::effective_fps_cap(&eff_perf, hz, app.s.vrr);
@@ -2047,7 +2067,7 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
         // Whether this game can take the layer at all: it injects into the Windows
         // presentation path that Proton/DXVK provide, so native Linux games are out,
         // and a 32-bit game needs the layer's 32-bit build (lsfg-vk 2.0 multilib).
-        let lsfg_supported = !g.native && !(is32 && !app.lsfg32);
+        let lsfg_supported = !g.native && !is32;
         if !lsfg_supported && perf.lsfg.on {
             perf.lsfg.on = false;
             changed = true;
@@ -2069,8 +2089,7 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
                 ));
             } else {
                 ui.add(egui::Label::new(small(
-                    "This is a 32-bit game and the installed lsfg-vk layer is 64-bit only. \
-                     lsfg-vk 2.0 built with its 32-bit layer (Arch: lib32-lsfg-vk) makes it work.",
+                    "This is a 32-bit game; frame generation only works in 64-bit games.",
                 )).wrap());
             }
         }

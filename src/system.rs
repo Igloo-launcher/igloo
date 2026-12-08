@@ -365,23 +365,30 @@ pub fn short_hw_name(name: &str) -> String {
 /// True when the program is a 32-bit build: an ELF with class 1, or a Windows PE whose
 /// machine is i386. Anything unreadable counts as 64-bit, the common case.
 pub fn exe_is_32bit(path: &Path) -> bool {
-    use std::io::{Read, Seek, SeekFrom};
+    use std::io::{Read, Seek};
     let Ok(mut f) = std::fs::File::open(path) else {
         return false;
     };
+    // Read up to 64 bytes; stubs and tiny ELF headers are shorter than that.
     let mut head = [0u8; 64];
-    if f.read_exact(&mut head).is_err() {
-        return false;
+    let mut n = 0;
+    while n < 64 {
+        match f.read(&mut head[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(_) => break,
+        }
     }
+    let head = &head[..n];
     if head.starts_with(b"\x7fELF") {
-        return head[4] == 1;
+        return head.len() > 4 && head[4] == 1;
     }
-    if !head.starts_with(b"MZ") {
+    if head.len() < 64 || !head.starts_with(b"MZ") {
         return false;
     }
     let pe = u32::from_le_bytes([head[60], head[61], head[62], head[63]]) as u64;
     let mut sig = [0u8; 6];
-    if f.seek(SeekFrom::Start(pe)).is_err() || f.read_exact(&mut sig).is_err() {
+    if f.seek(std::io::SeekFrom::Start(pe)).is_err() || f.read_exact(&mut sig).is_err() {
         return false;
     }
     &sig[..4] == b"PE\0\0" && u16::from_le_bytes([sig[4], sig[5]]) == 0x14c
