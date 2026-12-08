@@ -5,7 +5,7 @@
   <project_license>MIT</project_license>
   <name>Igloo</name>
   <summary>A small native game launcher for Linux</summary>
-  <developer id="io.github.Igloo_launcher">
+  <developer id="io.github.igloo_launcher">
     <name>Igloo Launcher</name>
   </developer>
   <description>
