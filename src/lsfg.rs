@@ -79,11 +79,41 @@ pub fn implicit_dir() -> PathBuf {
     crate::paths::home().join(".local/share/vulkan/implicit_layer.d")
 }
 
-pub fn prepare(source: &Source, dir: &Path, implicit: &Path) -> std::io::Result<bool> {
+/// The variables a host layer manifest asks for before the loader turns it on. An
+/// implicit layer with `enable_environment` stays off without them, which is why frame
+/// generation did nothing with a layer installed by another launcher.
+pub fn host_enable_env(manifest: &Path) -> Vec<(String, String)> {
+    let Ok(text) = std::fs::read_to_string(manifest) else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Vec::new();
+    };
+    let layers: Vec<&serde_json::Value> = match v.get("layers").and_then(|l| l.as_array()) {
+        Some(list) => list.iter().collect(),
+        None => v.get("layer").into_iter().collect(),
+    };
+    layers
+        .into_iter()
+        .filter(|l| l.get("name").and_then(|n| n.as_str()) == Some(LAYER))
+        .filter_map(|l| l.get("enable_environment").and_then(|e| e.as_object()))
+        .flat_map(|m| {
+            m.iter()
+                .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("1").to_string()))
+        })
+        .collect()
+}
+
+/// Gets the layer ready and returns the variables that switch it on for this launch.
+pub fn prepare(
+    source: &Source,
+    dir: &Path,
+    implicit: &Path,
+) -> std::io::Result<Vec<(String, String)>> {
     let lib = match source {
-        Source::Host(_) => {
+        Source::Host(manifest) => {
             let _ = std::fs::remove_file(implicit.join(MANIFEST));
-            return Ok(false);
+            return Ok(host_enable_env(manifest));
         }
         Source::Flatpak(lib) => lib,
     };
@@ -120,10 +150,14 @@ pub fn prepare(source: &Source, dir: &Path, implicit: &Path) -> std::io::Result<
             .unwrap_or_default()
             .as_bytes(),
     )?;
-    Ok(true)
+    Ok(vec![(ENABLE.into(), "1".into())])
 }
 
-pub fn env(o: &crate::settings::LsfgOpts, dll: &Path, need_enable: bool) -> Vec<(String, String)> {
+pub fn env(
+    o: &crate::settings::LsfgOpts,
+    dll: &Path,
+    enable: &[(String, String)],
+) -> Vec<(String, String)> {
     let mut e = vec![
         ("LSFG_LEGACY".to_string(), "1".to_string()),
         ("LSFG_DLL_PATH".into(), dll.display().to_string()),
@@ -135,9 +169,7 @@ pub fn env(o: &crate::settings::LsfgOpts, dll: &Path, need_enable: bool) -> Vec<
         ),
         ("LSFG_HDR_MODE".into(), if o.hdr { "1" } else { "0" }.into()),
     ];
-    if need_enable {
-        e.push((ENABLE.into(), "1".into()));
-    }
+    e.extend(enable.iter().cloned());
     e
 }
 
@@ -154,7 +186,8 @@ mod tests {
         std::fs::write(&lib, b"ELF").unwrap();
         let d = dir.join("layer");
         let implicit = dir.join("implicit");
-        assert!(prepare(&Source::Flatpak(lib), &d, &implicit).unwrap());
+        let enable = prepare(&Source::Flatpak(lib), &d, &implicit).unwrap();
+        assert_eq!(enable, vec![(ENABLE.to_string(), "1".to_string())]);
         assert!(implicit.join(MANIFEST).is_file());
         let o = crate::settings::LsfgOpts {
             on: true,
@@ -163,9 +196,26 @@ mod tests {
             performance: true,
             hdr: false,
         };
-        let e = env(&o, Path::new("/s/Lossless.dll"), true);
+        let e = env(&o, Path::new("/s/Lossless.dll"), &enable);
         assert!(e.iter().any(|(k, v)| k == "LSFG_MULTIPLIER" && v == "2"));
         assert!(e.iter().any(|(k, v)| k == ENABLE && v == "1"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn host_layer_is_switched_on_with_its_own_variable() {
+        let dir = std::env::temp_dir().join(format!("launcher-lsfg-host-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = dir.join("VkLayer_LS_frame_generation.other.json");
+        std::fs::write(
+            &m,
+            r#"{"file_format_version":"1.0.0","layer":{"name":"VK_LAYER_LS_frame_generation",
+               "enable_environment":{"NOIR_LSFG":"1"},"disable_environment":{"DISABLE_LSFG":"1"}}}"#,
+        )
+        .unwrap();
+        let enable = prepare(&Source::Host(m), &dir.join("layer"), &dir.join("implicit")).unwrap();
+        assert_eq!(enable, vec![("NOIR_LSFG".to_string(), "1".to_string())]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

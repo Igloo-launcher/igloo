@@ -114,12 +114,19 @@ pub fn summary(sys: &SystemInfo, s: &Settings) -> Vec<String> {
     notes
 }
 
+/// Whether the launch has to go through MangoHud: for the counter, or as the frame
+/// limiter when a cap applies.
+pub fn uses_mangohud(game: &Game, sys: &SystemInfo, s: &Settings) -> bool {
+    sys.has_mangohud
+        && (game.perf.mangohud || effective_fps_cap(&game.perf, s.effective_hz(sys), s.vrr).is_some())
+}
+
 /// Produces the environment variables for `game` given `sys` and `s`.
 pub fn build_env(
     game: &Game,
     sys: &SystemInfo,
     s: &Settings,
-    lsfg_need_enable: bool,
+    lsfg_enable: &[(String, String)],
     lsfg_dll: Option<&std::path::Path>,
 ) -> Vec<(String, String)> {
     let mut env = Vec::new();
@@ -130,6 +137,11 @@ pub fn build_env(
     } else if p.esync_fsync {
         env.push(("PROTON_NO_FSYNC".into(), "0".into()));
         env.push(("PROTON_NO_ESYNC".into(), "0".into()));
+    } else {
+        // Proton turns fsync and esync on by itself, so switching the option off has to
+        // say so; leaving the variables out kept them on.
+        env.push(("PROTON_NO_FSYNC".into(), "1".into()));
+        env.push(("PROTON_NO_ESYNC".into(), "1".into()));
     }
 
     if p.shader_cache {
@@ -164,16 +176,23 @@ pub fn build_env(
     let hz = s.effective_hz(sys);
     // One MangoHud config for the whole overlay: frame rate alone, in the corner the user
     // picked, with no panel behind it, so it reads like Steam's own counter.
+    // DXVK_FRAME_RATE only reaches Direct3D 9-11 games, so a native, OpenGL, Vulkan or
+    // Direct3D 12 game ignored the cap. MangoHud's limiter hooks every one of them, so it
+    // does the capping whenever it is installed, hidden when the counter is off.
+    let cap = effective_fps_cap(p, hz, s.vrr);
     let mut hud: Vec<String> = Vec::new();
     if p.mangohud {
         hud.push("fps_only".into());
         hud.push("background_alpha=0".into());
         hud.push(format!("position={}", s.fps_position.mangohud()));
+    } else if cap.is_some() && sys.has_mangohud {
+        hud.push("no_display".into());
     }
-    if let Some(cap) = effective_fps_cap(p, hz, s.vrr) {
-        env.push(("DXVK_FRAME_RATE".into(), cap.to_string()));
-        if p.mangohud {
+    if let Some(cap) = cap {
+        if sys.has_mangohud {
             hud.push(format!("fps_limit={cap}"));
+        } else {
+            env.push(("DXVK_FRAME_RATE".into(), cap.to_string()));
         }
     }
     if !hud.is_empty() {
@@ -182,7 +201,7 @@ pub fn build_env(
 
     if p.lsfg.on {
         if let Some(dll) = lsfg_dll {
-            env.extend(crate::lsfg::env(&p.lsfg, dll, lsfg_need_enable));
+            env.extend(crate::lsfg::env(&p.lsfg, dll, lsfg_enable));
         }
     }
 
@@ -203,9 +222,18 @@ pub fn build_env(
         if let Some((k, v)) = line.split_once('=') {
             let k = k.trim();
             let v = v.trim();
-            if !k.is_empty() {
-                env.push((k.to_string(), v.to_string()));
+            if k.is_empty() {
+                continue;
             }
+            // A user's own DLL overrides join OptiScaler's instead of replacing them,
+            // otherwise the proxy DLL would silently stop loading.
+            if k == "WINEDLLOVERRIDES" {
+                if let Some(slot) = env.iter_mut().find(|(ek, _)| ek == k) {
+                    slot.1 = format!("{};{v}", slot.1);
+                    continue;
+                }
+            }
+            env.push((k.to_string(), v.to_string()));
         }
     }
 
@@ -237,7 +265,7 @@ mod tests {
         let s = Settings::default();
         let mut p = PerfOpts::default();
         p.mangohud = true;
-        let env = build_env(&Game { perf: p.clone(), ..Game::default() }, &sys, &s, false, None);
+        let env = build_env(&Game { perf: p.clone(), ..Game::default() }, &sys, &s, &[], None);
         let hud = env
             .iter()
             .find(|(k, _)| k == "MANGOHUD_CONFIG")
@@ -249,14 +277,55 @@ mod tests {
 
         let mut moved = s.clone();
         moved.fps_position = crate::settings::FpsCorner::BottomRight;
-        let env = build_env(&Game { perf: p, ..Game::default() }, &sys, &moved, false, None);
+        let env = build_env(&Game { perf: p, ..Game::default() }, &sys, &moved, &[], None);
         let hud = env.iter().find(|(k, _)| k == "MANGOHUD_CONFIG").unwrap().1.clone();
         assert!(hud.contains("position=bottom-right"), "moved corner: {hud}");
 
         // With the counter off nothing is set, so MangoHud is never launched.
         let off = Game::default();
-        let env = build_env(&off, &sys, &s, false, None);
+        let env = build_env(&off, &sys, &s, &[], None);
         assert!(env.iter().all(|(k, _)| k != "MANGOHUD_CONFIG"));
+    }
+
+    #[test]
+    fn fps_cap_goes_through_mangohud_when_it_is_installed() {
+        let mut sys = sys_with("NVIDIA GeForce GTX 1660", "NVIDIA", 6.0, true);
+        let s = Settings::default();
+        let mut p = PerfOpts::default();
+        p.fps_cap = 45;
+        let game = Game { perf: p, native: true, ..Game::default() };
+        // Without MangoHud only DXVK can cap.
+        let env = build_env(&game, &sys, &s, &[], None);
+        assert!(env.iter().any(|(k, v)| k == "DXVK_FRAME_RATE" && v == "45"));
+        assert!(!uses_mangohud(&game, &sys, &s));
+        // With it the limiter works for every API, and stays invisible.
+        sys.has_mangohud = true;
+        let env = build_env(&game, &sys, &s, &[], None);
+        let hud = env.iter().find(|(k, _)| k == "MANGOHUD_CONFIG").unwrap().1.clone();
+        assert_eq!(hud, "no_display,fps_limit=45");
+        assert!(env.iter().all(|(k, _)| k != "DXVK_FRAME_RATE"));
+        assert!(uses_mangohud(&game, &sys, &s));
+    }
+
+    #[test]
+    fn fsync_off_is_really_off_and_user_overrides_join_optiscaler() {
+        let sys = sys_with("NVIDIA GeForce GTX 1660", "NVIDIA", 6.0, false);
+        let s = Settings::default();
+        let mut p = PerfOpts::default();
+        p.ntsync = false;
+        p.esync_fsync = false;
+        p.optiscaler = true;
+        let game = Game {
+            perf: p,
+            env_lines: "WINEDLLOVERRIDES=d3d11=n,b".into(),
+            ..Game::default()
+        };
+        let env = build_env(&game, &sys, &s, &[], None);
+        assert!(env.iter().any(|(k, v)| k == "PROTON_NO_FSYNC" && v == "1"));
+        assert!(env.iter().any(|(k, v)| k == "PROTON_NO_ESYNC" && v == "1"));
+        let o: Vec<_> = env.iter().filter(|(k, _)| k == "WINEDLLOVERRIDES").collect();
+        assert_eq!(o.len(), 1);
+        assert!(o[0].1.ends_with(";d3d11=n,b") && o[0].1.len() > ";d3d11=n,b".len(), "{}", o[0].1);
     }
 
     #[test]
@@ -315,7 +384,7 @@ mod tests {
         assert!(p.radv_gpl && !p.nvapi, "AMD: RADV GPL, no NVAPI");
         assert!(!p.low_vram_guard, "24 GB is not low-VRAM");
         assert!(!p.ntsync && p.esync_fsync, "no /dev/ntsync -> fsync/esync");
-        let env = build_env(&Game { perf: p, ..Game::default() }, &amd, &s, false, None);
+        let env = build_env(&Game { perf: p, ..Game::default() }, &amd, &s, &[], None);
         assert!(env.iter().any(|(k, v)| k == "RADV_PERFTEST" && v == "gpl"));
         assert!(env.iter().all(|(k, _)| k != "PROTON_ENABLE_NVAPI"));
         assert!(env.iter().all(|(k, _)| k != "DXVK_CONFIG"), "no VRAM guard on 24 GB");
@@ -325,7 +394,7 @@ mod tests {
         let p = recommended_perf(&intel, &s);
         assert!(!p.nvapi && !p.radv_gpl, "Intel: no vendor GPU flags");
         assert!(p.shader_cache, "shader cache is universal");
-        let env = build_env(&Game { perf: p, ..Game::default() }, &intel, &s, false, None);
+        let env = build_env(&Game { perf: p, ..Game::default() }, &intel, &s, &[], None);
         assert!(env.iter().any(|(k, _)| k == "__GL_SHADER_DISK_CACHE"));
 
         // High-end NVIDIA with ntsync: NVAPI on, DLSS-FG capable, ntsync preferred, no VRAM guard.
@@ -333,7 +402,7 @@ mod tests {
         assert!(nv.supports_dlss_framegen(), "RTX 4090 has DLSS-FG");
         let p = recommended_perf(&nv, &s);
         assert!(p.nvapi && p.ntsync && !p.low_vram_guard);
-        let env = build_env(&Game { perf: p, ..Game::default() }, &nv, &s, false, None);
+        let env = build_env(&Game { perf: p, ..Game::default() }, &nv, &s, &[], None);
         assert!(env.iter().any(|(k, v)| k == "PROTON_USE_NTSYNC" && v == "1"));
         assert!(env.iter().any(|(k, _)| k == "PROTON_ENABLE_NVAPI"));
     }
@@ -352,7 +421,7 @@ mod tests {
         );
         println!("recommended: ntsync={} esync_fsync={} gamemode={} shader_cache={} nvapi={} radv_gpl={} low_vram_guard={} smart_cap={}",
             p.ntsync, p.esync_fsync, p.gamemode, p.shader_cache, p.nvapi, p.radv_gpl, p.low_vram_guard, p.smart_fps_cap);
-        let env = build_env(&Game { perf: p, ..Game::default() }, &sys, &s, false, None);
+        let env = build_env(&Game { perf: p, ..Game::default() }, &sys, &s, &[], None);
         for (k, v) in env {
             println!("  {k}={v}");
         }

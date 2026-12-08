@@ -1999,8 +1999,18 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
             changed = true;
         }
         if perf.fps_cap > 0 {
-            ui.add(egui::Slider::new(&mut perf.fps_cap, 24..=360).suffix(" fps"));
-            changed = true;
+            changed |= ui
+                .add(egui::Slider::new(&mut perf.fps_cap, 24..=360).suffix(" fps"))
+                .changed();
+        }
+        // Without MangoHud only DXVK can cap, which leaves native, OpenGL, Vulkan and
+        // Direct3D 12 games uncapped.
+        if crate::tune::effective_fps_cap(&perf, hz, app.s.vrr).is_some() && !sys.has_mangohud {
+            ui.add_space(4.0);
+            ui.label(small(
+                "Without MangoHud the cap only reaches Direct3D 9-11 games through DXVK.",
+            ));
+            missing_dep(app, ui, crate::deps::Dep::MangoHud);
         }
     });
 

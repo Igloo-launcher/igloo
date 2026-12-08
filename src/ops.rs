@@ -224,7 +224,7 @@ fn launch_game_inner(
     }
 
     // 2. lsfg-vk preparation if requested.
-    let mut lsfg_need_enable = false;
+    let mut lsfg_enable: Vec<(String, String)> = Vec::new();
     let mut lsfg_dll: Option<PathBuf> = None;
     if game.perf.lsfg.on {
         let source = crate::lsfg::find().ok_or_else(|| {
@@ -233,7 +233,7 @@ fn launch_game_inner(
         let dll = effective_lsfg_dll(&settings).ok_or_else(|| {
             "Lossless.dll was not found. Install Lossless Scaling on Steam or set its path in Settings.".to_string()
         })?;
-        lsfg_need_enable = crate::lsfg::prepare(
+        lsfg_enable = crate::lsfg::prepare(
             &source,
             &crate::paths::lsfg_dir(),
             &crate::lsfg::implicit_dir(),
@@ -393,7 +393,7 @@ fn launch_game_inner(
         &game,
         &sys,
         &settings,
-        lsfg_need_enable,
+        &lsfg_enable,
         lsfg_dll.as_deref(),
     );
     for (k, v) in &env_vars {
@@ -408,7 +408,7 @@ fn launch_game_inner(
     }
 
     // 5. Optional wrappers: gamemoderun & mangohud.
-    if game.perf.mangohud && sys.has_mangohud {
+    if crate::tune::uses_mangohud(&game, &sys, &settings) {
         cmd = wrap_mangohud(&cmd);
     }
     if game.perf.gamemode && sys.has_gamemode {
