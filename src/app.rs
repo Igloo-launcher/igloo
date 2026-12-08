@@ -828,7 +828,15 @@ impl App {
     }
 
     pub fn notify(&mut self, msg: impl Into<String>, error: bool) {
-        self.notice = Some((msg.into(), error, Instant::now(), self.page));
+        let text = msg.into();
+        // A notice can quote a path ("Could not create /home/you/...") or a folder name,
+        // so streamer mode scrubs it here as well as in the views.
+        let text = if self.s.streamer_mode {
+            crate::paths::scrub(&text)
+        } else {
+            text
+        };
+        self.notice = Some((text, error, Instant::now(), self.page));
     }
 
     pub fn selected_game(&self) -> Option<&Game> {
