@@ -33,7 +33,8 @@ impl Source {
         match self {
             Source::ProtonCachyOS => "CachyOS/proton-cachyos",
             Source::GeProton => "GloriousEggroll/proton-ge-custom",
-            Source::ProtonEm => "Etaash-mathamsetty/Proton-EM",
+            // The project moved; the old repo name answers 404 from the API.
+            Source::ProtonEm => "BananaWorks07/Proton",
             Source::WineGe => "GloriousEggroll/wine-ge-custom",
         }
     }
@@ -131,7 +132,8 @@ pub fn parse_releases_json(source: Source, json_text: &str) -> Result<Vec<Releas
     };
     let mut out = Vec::new();
     for rel in arr {
-        if rel["draft"].as_bool().unwrap_or(false) {
+        // Nightlies are published as prereleases and would sit above every stable build.
+        if rel["draft"].as_bool().unwrap_or(false) || rel["prerelease"].as_bool().unwrap_or(false) {
             continue;
         }
         let tag = rel["tag_name"].as_str().unwrap_or("").trim();
@@ -318,5 +320,18 @@ mod tests {
             rels[0].folder_stem(),
             "proton-cachyos-10.0-20261110-slr-x86_64_v3"
         );
+    }
+
+    #[test]
+    fn nightly_prereleases_are_skipped() {
+        let sample = r#"[
+          {"tag_name": "cachyos-11.0-20261207-nightly", "draft": false, "prerelease": true,
+           "assets": [{"name": "proton-cachyos-11.0-20261207-nightly-x86_64_v3-llvm.tar.xz", "browser_download_url": "https://example.com/n.tar.xz", "size": 1}]},
+          {"tag_name": "cachyos-10.0-20261110-slr", "draft": false, "prerelease": false,
+           "assets": [{"name": "proton-cachyos-10.0-20261110-slr-x86_64_v3.tar.xz", "browser_download_url": "https://example.com/s.tar.xz", "size": 1}]}
+        ]"#;
+        let rels = parse_releases_json(Source::ProtonCachyOS, sample).unwrap();
+        assert_eq!(rels.len(), 1);
+        assert_eq!(rels[0].tag, "cachyos-10.0-20261110-slr");
     }
 }

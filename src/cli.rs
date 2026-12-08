@@ -346,6 +346,8 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
 
     if flag(&owned, "--detach") {
         let exe = std::env::current_exe().map_err(|e| format!("cannot find myself: {e}"))?;
+        // On a fresh install nothing has created the logs folder yet.
+        let _ = std::fs::create_dir_all(crate::paths::logs_dir());
         let out = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

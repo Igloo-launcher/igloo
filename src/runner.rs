@@ -97,8 +97,22 @@ pub fn discover() -> Vec<Runner> {
         }
     }
     let mut runners: Vec<Runner> = Vec::new();
+    let mut wine_builds: Vec<Runner> = Vec::new();
     for d in dirs {
         if !d.join("proton").is_file() {
+            // A plain Wine build (Wine-GE from the downloader) has bin/wine and no proton script.
+            let wine = d.join("bin/wine");
+            if is_executable(&wine) {
+                let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if !wine_builds.iter().any(|r| r.path == wine) {
+                    wine_builds.push(Runner {
+                        id: wine.display().to_string(),
+                        name,
+                        kind: RunnerKind::Wine,
+                        path: wine,
+                    });
+                }
+            }
             continue;
         }
         let real = d.canonicalize().unwrap_or_else(|_| d.clone());
@@ -120,6 +134,7 @@ pub fn discover() -> Vec<Runner> {
         });
     }
     runners.sort_by(|a, b| proton_rank(&b.name).cmp(&proton_rank(&a.name)));
+    runners.extend(wine_builds);
     if let Some(wine) = which("wine").or_else(|| which("wine64")) {
         runners.push(Runner {
             id: wine.display().to_string(),

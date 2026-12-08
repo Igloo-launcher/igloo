@@ -152,6 +152,14 @@ pub fn run(job: &Shared, c: &mut Command) -> Result<std::time::Duration, String>
     let ran = started.elapsed();
     job.lock().unwrap().pgid = None;
     let status = status?;
+    // `igloo --cli stop` (another process) ends the group with SIGTERM, then SIGKILL.
+    // That is a stop, not a crash, so the log should not call it a failure.
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if matches!(status.signal(), Some(libc::SIGTERM) | Some(libc::SIGKILL)) {
+            job.lock().unwrap().stopped = true;
+        }
+    }
     if stopped(job) {
         return Err("stopped".into());
     }

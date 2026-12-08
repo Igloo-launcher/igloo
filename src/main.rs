@@ -67,6 +67,8 @@ fn main() -> eframe::Result<()> {
         };
         return match app::App::launch_by_id(&id) {
             Ok(()) => Ok(()),
+            // Stopped on purpose (igloo --cli stop, or the window's Stop button).
+            Err(e) if e == "stopped" => Ok(()),
             Err(e) => {
                 eprintln!("Launch failed: {e}");
                 std::process::exit(1);

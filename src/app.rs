@@ -1989,7 +1989,7 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
         }
 
         // Everything else: the install folder is ours to delete.
-        let dir = g.effective_working_dir();
+        let dir = install_root(&g);
         if !safe_to_delete(&dir) {
             self.notify(
                 format!(
@@ -2002,13 +2002,8 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
         }
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => {
-                // A prefix created for this game lives under our own data folder, so it
-                // can go too; a prefix the user pointed at stays untouched.
-                let pfx = g.effective_prefix(&self.s);
-                if pfx.starts_with(crate::paths::data_root().join("prefixes")) {
-                    std::fs::remove_dir_all(&pfx).ok();
-                }
                 self.notify(format!("Uninstalled {}.", g.name), false);
+                self.note_kept_prefix(&g);
                 self.forget_game(id);
             }
             Err(e) => self.notify(
@@ -3066,6 +3061,36 @@ fn last_error_line(log: &[String]) -> Option<String> {
 /// Guard for folder deletion: only inside the home folder or another drive mount, never
 /// `/`, `$HOME` itself, or a shallow system path. Uninstall must not be able to wipe a
 /// system directory because a library entry pointed at one.
+/// The folder an uninstall deletes for a game Igloo manages itself.
+///
+/// Many games keep their exe a few levels down (`bin/x64`, Unreal's
+/// `<Game>/Binaries/Win64`), and deleting only that folder left a broken half-install
+/// behind, so the walk climbs out of binary folders to the game's own root.
+pub fn install_root(g: &crate::settings::Game) -> PathBuf {
+    if let Some(w) = g.working_dir.clone().filter(|p| p.is_dir()) {
+        return w;
+    }
+    let Some(mut dir) = g.exe.parent().map(Path::to_path_buf) else {
+        return crate::paths::home();
+    };
+    const BIN: [&str; 8] = ["bin", "x64", "x86", "win64", "win32", "binaries", "bin64", "bin32"];
+    while let (Some(name), Some(parent)) = (dir.file_name(), dir.parent()) {
+        if !BIN.contains(&name.to_string_lossy().to_ascii_lowercase().as_str()) {
+            break;
+        }
+        dir = parent.to_path_buf();
+    }
+    // Unreal: <root>/<Game>/Binaries/Win64 has an Engine folder next to <Game>.
+    if let Some(parent) = dir.parent() {
+        if g.exe.components().any(|c| c.as_os_str().eq_ignore_ascii_case("binaries"))
+            && parent.join("Engine").is_dir()
+        {
+            dir = parent.to_path_buf();
+        }
+    }
+    dir
+}
+
 pub fn safe_to_delete(dir: &Path) -> bool {
     if dir.is_symlink() || !dir.is_dir() {
         return false;
@@ -3170,7 +3195,7 @@ fn crc32(data: &[u8]) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{log_says_up_to_date, safe_to_delete};
+    use super::{install_root, log_says_up_to_date, safe_to_delete};
     use std::path::Path;
 
     #[test]
@@ -3226,5 +3251,25 @@ mod tests {
         let real_update = vec!["[cli] INFO: Downloading 1.2 GiB".to_string()];
         assert!(!log_says_up_to_date(&real_update));
         assert!(!log_says_up_to_date(&[]));
+    }
+
+    #[test]
+    fn uninstall_climbs_out_of_binary_folders() {
+        let root = std::env::temp_dir().join(format!("igloo-root-{}", std::process::id()));
+        let cp = root.join("Cyberpunk 2077");
+        std::fs::create_dir_all(cp.join("bin/x64")).unwrap();
+        let ue = root.join("Stray");
+        std::fs::create_dir_all(ue.join("Hk_project/Binaries/Win64")).unwrap();
+        std::fs::create_dir_all(ue.join("Engine")).unwrap();
+        let flat = root.join("Brotato");
+        std::fs::create_dir_all(&flat).unwrap();
+        let game = |exe: std::path::PathBuf| crate::settings::Game {
+            exe,
+            ..Default::default()
+        };
+        assert_eq!(install_root(&game(cp.join("bin/x64/Cyberpunk2077.exe"))), cp);
+        assert_eq!(install_root(&game(ue.join("Hk_project/Binaries/Win64/Stray.exe"))), ue);
+        assert_eq!(install_root(&game(flat.join("Brotato.exe"))), flat);
+        std::fs::remove_dir_all(&root).ok();
     }
 }

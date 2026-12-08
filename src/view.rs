@@ -5147,7 +5147,7 @@ fn modals(app: &mut App, ctx: &egui::Context) {
                 .as_ref()
                 .map(|g| g.name.clone())
                 .unwrap_or_else(|| "this game".into());
-            let dir = game.as_ref().map(|g| g.effective_working_dir());
+            let dir = game.as_ref().map(crate::app::install_root);
             let epic = game
                 .as_ref()
                 .map(|g| g.source_key.starts_with("epic:"))
