@@ -104,6 +104,34 @@ pub fn host_enable_env(manifest: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The shared library the layer loads. lsfg-vk only ships x86_64 builds, so a 32-bit
+/// game cannot load it and frame generation is skipped there.
+pub fn layer_lib(source: &Source) -> Option<PathBuf> {
+    match source {
+        Source::Flatpak(lib) => Some(lib.clone()),
+        Source::Host(manifest) => {
+            let v: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(manifest).ok()?).ok()?;
+            let layers = std::iter::once(&v["layer"])
+                .chain(v["layers"].as_array().into_iter().flatten());
+            let lib = layers
+                .filter(|l| l["name"].as_str() == Some(LAYER))
+                .find_map(|l| l["library_path"].as_str())?;
+            let lib = PathBuf::from(lib);
+            Some(if lib.is_absolute() {
+                lib
+            } else {
+                manifest.parent()?.join(lib)
+            })
+        }
+    }
+}
+
+/// Whether the layer can load into a 32-bit game.
+pub fn runs_in_32bit(source: &Source) -> bool {
+    layer_lib(source).is_some_and(|l| crate::system::exe_is_32bit(&l))
+}
+
 /// Gets the layer ready and returns the variables that switch it on for this launch.
 pub fn prepare(
     source: &Source,

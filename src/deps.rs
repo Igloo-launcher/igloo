@@ -39,6 +39,8 @@ impl Manager {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dep {
     MangoHud,
+    /// MangoHud's 32-bit library, for 32-bit games.
+    MangoHud32,
     GameMode,
     Bubblewrap,
     Umu,
@@ -54,6 +56,7 @@ impl Dep {
     pub fn bin(self) -> &'static str {
         match self {
             Dep::MangoHud => "mangohud",
+            Dep::MangoHud32 => "mangohud",
             Dep::GameMode => "gamemoderun",
             Dep::Bubblewrap => "bwrap",
             Dep::Umu => "umu-run",
@@ -68,6 +71,7 @@ impl Dep {
     pub fn label(self) -> &'static str {
         match self {
             Dep::MangoHud => "MangoHud",
+            Dep::MangoHud32 => "32-bit MangoHud",
             Dep::GameMode => "GameMode",
             Dep::Bubblewrap => "Bubblewrap",
             Dep::Umu => "umu-launcher",
@@ -83,6 +87,7 @@ impl Dep {
     pub fn needed_for(self) -> &'static str {
         match self {
             Dep::MangoHud => "the FPS counter cannot be shown",
+            Dep::MangoHud32 => "MangoHud cannot hook this 32-bit game",
             Dep::GameMode => "GameMode cannot be switched on",
             Dep::Bubblewrap => "the internet block cannot work (firejail or unshare would also do)",
             Dep::Umu => "Proton games start without umu's runtime and game fixes",
@@ -98,6 +103,11 @@ impl Dep {
     pub fn package(self, m: Manager) -> Option<&'static str> {
         Some(match (self, m) {
             (Dep::MangoHud, _) => "mangohud",
+            // Debian and Ubuntu do not package the i386 build.
+            (Dep::MangoHud32, Manager::Apt) => return None,
+            (Dep::MangoHud32, Manager::Dnf) => "mangohud.i686",
+            (Dep::MangoHud32, Manager::Pacman) => "lib32-mangohud",
+            (Dep::MangoHud32, Manager::Zypper) => "mangohud-32bit",
             (Dep::GameMode, _) => "gamemode",
             (Dep::Bubblewrap, _) => "bubblewrap",
             (Dep::Umu, Manager::Dnf | Manager::Pacman) => "umu-launcher",
@@ -117,7 +127,7 @@ impl Dep {
     /// Where to get it by hand when no package is available.
     pub fn homepage(self) -> &'static str {
         match self {
-            Dep::MangoHud => "https://github.com/flightlessmango/MangoHud",
+            Dep::MangoHud | Dep::MangoHud32 => "https://github.com/flightlessmango/MangoHud",
             Dep::GameMode => "https://github.com/FeralInteractive/gamemode",
             Dep::Bubblewrap => "https://github.com/containers/bubblewrap",
             Dep::Umu => "https://github.com/Open-Wine-Components/umu-launcher/releases",
@@ -133,6 +143,7 @@ impl Dep {
         match self {
             Dep::Umu => crate::runner::umu_run().is_some(),
             Dep::SevenZip => seven_zip().is_some(),
+            Dep::MangoHud32 => crate::system::has_mangohud32(),
             _ => crate::runner::which(self.bin()).is_some(),
         }
     }

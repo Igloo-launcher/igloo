@@ -1626,7 +1626,8 @@ fn more_menu(app: &mut App, ui: &mut egui::Ui, g: &Game) {
 fn overview_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
     let sys = app.system.clone().unwrap_or_default();
     let hz = app.s.effective_hz(&sys);
-    let cap = crate::tune::effective_fps_cap(&g.perf, hz, app.s.vrr);
+    let (eff_game, _, _) = app.launch_view(g);
+    let cap = crate::tune::effective_fps_cap(&eff_game.perf, hz, app.s.vrr);
 
     let wide = ui.available_width() >= 740.0;
     if wide {
@@ -1861,6 +1862,11 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
     let sys = app.system.clone().unwrap_or_default();
     let mut perf = g.perf.clone();
     let mut changed = false;
+    // What the launch will really do: a 32-bit game cannot load the 64-bit lsfg-vk layer
+    // or a 64-bit-only MangoHud, so those cards say so instead of promising it.
+    let (_, eff_sys, _) = app.launch_view(g);
+    let is32 = app.exe32.get(&g.exe).copied().unwrap_or(false);
+    let mangohud_hooks = eff_sys.has_mangohud;
 
     card(ui, |ui| {
         readable_body(ui);
@@ -1938,7 +1944,16 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
             });
         }
         ui.add_space(4.0);
-        if sys.has_mangohud {
+        if sys.has_mangohud && !mangohud_hooks {
+            ui.add(egui::Label::new(small(if g.native {
+                "This is a 32-bit game and MangoHud has no 32-bit library on this system, \
+                 so no counter can be drawn."
+            } else {
+                "This is a 32-bit game and MangoHud has no 32-bit library on this system, so \
+                 DXVK's own counter is shown instead (top-left, Direct3D 9-11 games only)."
+            })).wrap());
+            missing_dep(app, ui, crate::deps::Dep::MangoHud32);
+        } else if sys.has_mangohud {
             ui.add(egui::Label::new(small(
                 "One frame rate, no other statistics, in the corner you pick. MangoHud draws \
                  it over the game, so it works with Proton on both Wayland and X11.",
@@ -1973,7 +1988,11 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
         readable_body(ui);
         section_title(ui, "Smart FPS Cap");
         let hz = app.s.effective_hz(&sys);
-        let eff = crate::tune::effective_fps_cap(&perf, hz, app.s.vrr);
+        let mut eff_perf = perf.clone();
+        if is32 && !app.lsfg32 {
+            eff_perf.lsfg.on = false;
+        }
+        let eff = crate::tune::effective_fps_cap(&eff_perf, hz, app.s.vrr);
         let cap_text = eff
             .map(|c| format!("{c} fps"))
             .unwrap_or_else(|| "Uncapped".into());
@@ -2005,12 +2024,17 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
         }
         // Without MangoHud only DXVK can cap, which leaves native, OpenGL, Vulkan and
         // Direct3D 12 games uncapped.
-        if crate::tune::effective_fps_cap(&perf, hz, app.s.vrr).is_some() && !sys.has_mangohud {
+        if eff.is_some() && !sys.has_mangohud {
             ui.add_space(4.0);
             ui.label(small(
                 "Without MangoHud the cap only reaches Direct3D 9-11 games through DXVK.",
             ));
             missing_dep(app, ui, crate::deps::Dep::MangoHud);
+        } else if eff.is_some() && !mangohud_hooks {
+            ui.add_space(4.0);
+            ui.label(small(
+                "32-bit game: the cap goes through DXVK, so it reaches Direct3D 9-11 only.",
+            ));
         }
     });
 
@@ -2046,7 +2070,13 @@ fn tune_tab(app: &mut App, ui: &mut egui::Ui, g: &Game) {
                 .checkbox(&mut perf.lsfg.performance, "Performance mode")
                 .changed();
             changed |= ui.checkbox(&mut perf.lsfg.hdr, "HDR mode").changed();
-            if !app.lsfg_present || !app.lsfg_dll_present {
+            if is32 && !app.lsfg32 {
+                ui.add(egui::Label::new(small(
+                    "This is a 32-bit game. lsfg-vk only ships a 64-bit layer, so frame \
+                     generation cannot load into it and stays off when it starts. The FPS \
+                     cap is not divided by the multiplier either.",
+                )).wrap());
+            } else if !app.lsfg_present || !app.lsfg_dll_present {
                 ui.label(small(
                     "Note: lsfg-vk layer or Lossless.dll not currently detected. Check Settings > Runner & Tools.",
                 ));

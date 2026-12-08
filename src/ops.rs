@@ -189,9 +189,9 @@ pub fn launch_game(
 
 fn launch_game_inner(
     job: Shared,
-    game: Game,
+    mut game: Game,
     settings: Settings,
-    sys: SystemInfo,
+    mut sys: SystemInfo,
     runners: Vec<Runner>,
 ) -> Result<u64, String> {
     if !game.exe.exists() {
@@ -220,6 +220,15 @@ fn launch_game_inner(
             Ok(Some(msg)) => jobs::log(&job, msg),
             Ok(None) => {}
             Err(e) => return Err(e),
+        }
+    }
+
+    // 32-bit games cannot load the 64-bit lsfg-vk layer or a 64-bit-only MangoHud;
+    // without this the launch claimed both and the game showed neither.
+    if crate::system::exe_is_32bit(&game.exe) {
+        let lsfg32 = crate::lsfg::find().is_some_and(|s| crate::lsfg::runs_in_32bit(&s));
+        for note in crate::tune::adapt_32bit(&mut game, &mut sys, lsfg32) {
+            jobs::log(&job, note);
         }
     }
 

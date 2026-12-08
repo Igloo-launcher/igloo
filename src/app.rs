@@ -130,6 +130,7 @@ pub struct Discovery {
     pub runners: Vec<Runner>,
     pub lsfg_present: bool,
     pub lsfg_dll_present: bool,
+    pub lsfg32: bool,
     pub imported: Vec<crate::importer::ImportedGame>,
 }
 
@@ -152,6 +153,10 @@ pub struct App {
     pub runners: Vec<Runner>,
     pub lsfg_present: bool,
     pub lsfg_dll_present: bool,
+    /// Whether the installed lsfg-vk layer can load into a 32-bit game.
+    pub lsfg32: bool,
+    /// 32-bit check per game exe, read once instead of every frame.
+    pub exe32: HashMap<PathBuf, bool>,
     discover_rx: Option<Receiver<Discovery>>,
 
     pub job: Option<(String, Shared)>,
@@ -334,6 +339,8 @@ impl App {
             runners: Vec::new(),
             lsfg_present: false,
             lsfg_dll_present: false,
+            lsfg32: false,
+            exe32: HashMap::new(),
             discover_rx: None,
             job: None,
             job_result_rx: None,
@@ -434,6 +441,7 @@ impl App {
                 runners: crate::runner::discover(),
                 lsfg_present: crate::lsfg::find().is_some(),
                 lsfg_dll_present: crate::lsfg::find_dll().is_some(),
+                lsfg32: crate::lsfg::find().is_some_and(|s| crate::lsfg::runs_in_32bit(&s)),
                 imported: crate::importer::discover_all(),
             };
             let _ = tx.send(d);
@@ -896,6 +904,23 @@ impl App {
             sys.has_umu = crate::runner::umu_run().is_some();
             sys.net_backend = crate::net::detect_backend();
         }
+    }
+
+    /// The game's options as the launch will really apply them: a 32-bit game drops
+    /// what cannot load into it (see `tune::adapt_32bit`). Returns the notes too.
+    pub fn launch_view(&mut self, g: &Game) -> (Game, SystemInfo, Vec<String>) {
+        let mut game = g.clone();
+        let mut sys = self.system.clone().unwrap_or_default();
+        let is32 = *self
+            .exe32
+            .entry(g.exe.clone())
+            .or_insert_with(|| crate::system::exe_is_32bit(&g.exe));
+        let notes = if is32 {
+            crate::tune::adapt_32bit(&mut game, &mut sys, self.lsfg32)
+        } else {
+            Vec::new()
+        };
+        (game, sys, notes)
     }
 
     pub fn notify(&mut self, msg: impl Into<String>, error: bool) {
@@ -2140,6 +2165,7 @@ pub fn launch_by_id(id: &str) -> Result<(), String> {
                 self.runners = d.runners;
                 self.lsfg_present = d.lsfg_present;
                 self.lsfg_dll_present = d.lsfg_dll_present;
+                self.lsfg32 = d.lsfg32;
                 self.discover_rx = None;
                 if self.s.auto_import_stores {
                     let added = self.merge_imported(d.imported, false);

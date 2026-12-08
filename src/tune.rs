@@ -114,6 +114,37 @@ pub fn summary(sys: &SystemInfo, s: &Settings) -> Vec<String> {
     notes
 }
 
+/// Fits the options to a 32-bit game. lsfg-vk ships only a 64-bit layer, and MangoHud
+/// needs its own 32-bit library, so without them those options are switched off for
+/// this launch (the cap then goes through DXVK, the counter through DXVK's HUD).
+/// Returns one line per change so the log and the UI can say why.
+pub fn adapt_32bit(
+    game: &mut Game,
+    sys: &mut SystemInfo,
+    lsfg_runs_32bit: bool,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    if game.perf.lsfg.on && !lsfg_runs_32bit {
+        game.perf.lsfg.on = false;
+        notes.push(
+            "32-bit game: lsfg-vk only ships a 64-bit layer, so frame generation is off for it."
+                .to_string(),
+        );
+    }
+    if sys.has_mangohud && !sys.has_mangohud32 {
+        sys.has_mangohud = false;
+        if game.perf.mangohud {
+            notes.push(if game.native {
+                "32-bit game: MangoHud has no 32-bit library here, so no FPS counter.".to_string()
+            } else {
+                "32-bit game: MangoHud has no 32-bit library here, so DXVK's own counter is shown (top-left)."
+                    .to_string()
+            });
+        }
+    }
+    notes
+}
+
 /// Whether the launch has to go through MangoHud: for the counter, or as the frame
 /// limiter when a cap applies.
 pub fn uses_mangohud(game: &Game, sys: &SystemInfo, s: &Settings) -> bool {
@@ -181,7 +212,7 @@ pub fn build_env(
     // does the capping whenever it is installed, hidden when the counter is off.
     let cap = effective_fps_cap(p, hz, s.vrr);
     let mut hud: Vec<String> = Vec::new();
-    if p.mangohud {
+    if p.mangohud && sys.has_mangohud {
         hud.push("fps_only".into());
         hud.push("background_alpha=0".into());
         hud.push(format!("position={}", s.fps_position.mangohud()));
@@ -197,6 +228,11 @@ pub fn build_env(
     }
     if !hud.is_empty() {
         env.push(("MANGOHUD_CONFIG".into(), hud.join(",")));
+    }
+    // No MangoHud that can hook this game (e.g. a 32-bit game on a distro without a
+    // 32-bit MangoHud): DXVK's own HUD still shows the frame rate for Direct3D 9-11.
+    if p.mangohud && !sys.has_mangohud && !game.native {
+        env.push(("DXVK_HUD".into(), "fps".into()));
     }
 
     if p.lsfg.on {
@@ -261,7 +297,8 @@ mod tests {
 
     #[test]
     fn fps_counter_is_one_number_in_the_chosen_corner() {
-        let sys = sys_with("NVIDIA GeForce GTX 1660", "NVIDIA", 6.0, true);
+        let mut sys = sys_with("NVIDIA GeForce GTX 1660", "NVIDIA", 6.0, true);
+        sys.has_mangohud = true;
         let s = Settings::default();
         let mut p = PerfOpts::default();
         p.mangohud = true;
@@ -281,10 +318,44 @@ mod tests {
         let hud = env.iter().find(|(k, _)| k == "MANGOHUD_CONFIG").unwrap().1.clone();
         assert!(hud.contains("position=bottom-right"), "moved corner: {hud}");
 
-        // With the counter off nothing is set, so MangoHud is never launched.
+        // With the counter off no counter is drawn; a cap may still use the limiter.
         let off = Game::default();
         let env = build_env(&off, &sys, &s, &[], None);
+        assert!(env
+            .iter()
+            .filter(|(k, _)| k == "MANGOHUD_CONFIG")
+            .all(|(_, v)| v.starts_with("no_display") && !v.contains("fps_only")));
+    }
+
+    #[test]
+    fn a_32bit_game_drops_what_cannot_load_and_falls_back_to_dxvk() {
+        let mut sys = sys_with("NVIDIA GeForce RTX 3050", "NVIDIA", 6.0, true);
+        sys.has_mangohud = true;
+        sys.has_mangohud32 = false;
+        sys.refresh_hz = Some(120);
+        let s = Settings { vrr: false, ..Settings::default() };
+        let mut game = Game::default();
+        game.perf.mangohud = true;
+        game.perf.smart_fps_cap = true;
+        game.perf.lsfg.on = true;
+        game.perf.lsfg.multiplier = 2;
+        let notes = adapt_32bit(&mut game, &mut sys, false);
+        assert_eq!(notes.len(), 2);
+        assert!(!game.perf.lsfg.on);
+        assert!(!uses_mangohud(&game, &sys, &s));
+        let env = build_env(&game, &sys, &s, &[], None);
+        // The cap is no longer halved for frame generation, and DXVK does it.
+        assert!(env.iter().any(|(k, v)| k == "DXVK_FRAME_RATE" && v == "120"));
+        assert!(env.iter().any(|(k, v)| k == "DXVK_HUD" && v == "fps"));
         assert!(env.iter().all(|(k, _)| k != "MANGOHUD_CONFIG"));
+        // With a 32-bit MangoHud nothing changes.
+        let mut sys = sys_with("NVIDIA GeForce RTX 3050", "NVIDIA", 6.0, true);
+        sys.has_mangohud = true;
+        sys.has_mangohud32 = true;
+        let mut g2 = Game::default();
+        g2.perf.mangohud = true;
+        assert!(adapt_32bit(&mut g2, &mut sys, false).is_empty());
+        assert!(sys.has_mangohud);
     }
 
     #[test]
@@ -343,6 +414,7 @@ mod tests {
             refresh_hz: Some(144),
             has_gamemode: true,
             has_mangohud: true,
+            has_mangohud32: true,
             has_umu: true,
             net_backend: Some(crate::net::NetBackend::Bwrap),
         };
@@ -369,6 +441,7 @@ mod tests {
             refresh_hz: Some(60),
             has_gamemode: false,
             has_mangohud: false,
+            has_mangohud32: false,
             has_umu: false,
             net_backend: None,
         }

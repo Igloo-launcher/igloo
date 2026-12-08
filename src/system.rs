@@ -22,6 +22,8 @@ pub struct SystemInfo {
     pub refresh_hz: Option<u32>,
     pub has_gamemode: bool,
     pub has_mangohud: bool,
+    /// MangoHud has a 32-bit library too, so it can hook 32-bit games.
+    pub has_mangohud32: bool,
     pub has_umu: bool,
     pub net_backend: Option<crate::net::NetBackend>,
 }
@@ -40,6 +42,7 @@ impl SystemInfo {
             refresh_hz: detect_refresh_hz(),
             has_gamemode: crate::runner::which("gamemoderun").is_some(),
             has_mangohud: crate::runner::which("mangohud").is_some(),
+            has_mangohud32: has_mangohud32(),
             has_umu: crate::runner::umu_run().is_some(),
             net_backend: crate::net::detect_backend(),
         }
@@ -359,8 +362,77 @@ pub fn short_hw_name(name: &str) -> String {
     n.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// True when the program is a 32-bit build: an ELF with class 1, or a Windows PE whose
+/// machine is i386. Anything unreadable counts as 64-bit, the common case.
+pub fn exe_is_32bit(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut head = [0u8; 64];
+    if f.read_exact(&mut head).is_err() {
+        return false;
+    }
+    if head.starts_with(b"\x7fELF") {
+        return head[4] == 1;
+    }
+    if !head.starts_with(b"MZ") {
+        return false;
+    }
+    let pe = u32::from_le_bytes([head[60], head[61], head[62], head[63]]) as u64;
+    let mut sig = [0u8; 6];
+    if f.seek(SeekFrom::Start(pe)).is_err() || f.read_exact(&mut sig).is_err() {
+        return false;
+    }
+    &sig[..4] == b"PE\0\0" && u16::from_le_bytes([sig[4], sig[5]]) == 0x14c
+}
+
+/// MangoHud's 32-bit library, which a 32-bit game needs to show the counter or take
+/// the frame cap. The `mangohud` script picks it through `$LIB`.
+pub fn has_mangohud32() -> bool {
+    [
+        "/usr/lib/i386-linux-gnu/mangohud/libMangoHud.so",
+        "/usr/lib32/mangohud/libMangoHud.so",
+        "/usr/lib/mangohud/libMangoHud.so",
+        "/usr/lib/mangohud/lib32/libMangoHud.so",
+    ]
+    .iter()
+    .any(|p| exe_is_32bit(Path::new(p)))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn detects_32bit_pe_and_elf() {
+        let dir = std::env::temp_dir().join(format!("igloo-arch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pe = |machine: u16| {
+            let mut b = vec![0u8; 0x90];
+            b[0] = b'M';
+            b[1] = b'Z';
+            b[60] = 0x80;
+            b[0x80..0x84].copy_from_slice(b"PE\0\0");
+            b[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
+            b
+        };
+        let mut elf = vec![0u8; 64];
+        elf[..4].copy_from_slice(b"\x7fELF");
+        let cases = [
+            ("a32.exe", pe(0x14c), true),
+            ("a64.exe", pe(0x8664), false),
+            ("e32", { let mut e = elf.clone(); e[4] = 1; e }, true),
+            ("e64", { let mut e = elf.clone(); e[4] = 2; e }, false),
+            ("sh", b"#!/bin/sh\n".repeat(10), false),
+        ];
+        for (name, bytes, want) in cases {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            assert_eq!(exe_is_32bit(&p), want, "{name}");
+        }
+        assert!(!exe_is_32bit(&dir.join("missing")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     use super::*;
 
     #[test]
